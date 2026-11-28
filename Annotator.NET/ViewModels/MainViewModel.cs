@@ -81,10 +81,17 @@ public partial class MainViewModel : ObservableObject
     private async Task SaveProjectAsync()
     {
         if (_dialogs is null) return;
-        var baseName = FileFormat.SuggestedBaseName(ProjectFilePath, "untitled", FileFormat.ProjectExtension);
-        var path = await _dialogs.SaveProjectPathAsync(baseName);
-        if (path is null) return;
         Project.Classes = Classes.ToList();
+        if (!string.IsNullOrWhiteSpace(ProjectFilePath))
+        {
+            ProjectStore.Save(Project, ProjectFilePath);
+            StatusText = $"Saved {ProjectFilePath}";
+            return;
+        }
+
+        var baseName = FileFormat.SuggestedBaseName(ProjectFilePath, "untitled", FileFormat.ProjectExtension);
+        var path = await _dialogs.SaveProjectPathAsync(baseName, ProjectFilePath);
+        if (path is null) return;
         ProjectStore.Save(Project, path);
         ProjectFilePath = path;
         StatusText = $"Saved {path}";
@@ -94,7 +101,7 @@ public partial class MainViewModel : ObservableObject
     private async Task LoadProjectAsync()
     {
         if (_dialogs is null || _ui is null) return;
-        var path = await _dialogs.LoadProjectPathAsync();
+        var path = await _dialogs.LoadProjectPathAsync(ProjectFilePath);
         if (path is null) return;
         try
         {

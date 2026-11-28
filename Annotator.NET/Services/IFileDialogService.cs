@@ -4,8 +4,8 @@ public interface IFileDialogService
 {
     Task<IReadOnlyList<string>> PickImageFilesAsync();
     Task<string?> PickFolderAsync();
-    Task<string?> SaveProjectPathAsync(string? suggestedBaseName);
-    Task<string?> LoadProjectPathAsync();
+    Task<string?> SaveProjectPathAsync(string? suggestedBaseName, string? currentProjectPath = null);
+    Task<string?> LoadProjectPathAsync(string? currentProjectPath = null);
     Task<string?> SaveClassesPathAsync(string? suggestedBaseName);
     Task<string?> LoadClassesPathAsync();
     Task<string?> PickExportFolderAsync();
