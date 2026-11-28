@@ -1,3 +1,4 @@
+using Annotator.NET.Services;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -7,6 +8,10 @@ namespace Annotator.NET.Views;
 
 public partial class HelpWindow : Window
 {
+    public HelpWindow() : this(ManualContent.Load())
+    {
+    }
+
     public HelpWindow(string manualMarkdown)
     {
         InitializeComponent();
