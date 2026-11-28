@@ -28,7 +28,7 @@ Desktop image annotator for YOLO object detection (boxes) and segmentation (poly
 |------|----------|--------|
 | Select | V | Click to select; drag body to move; drag corner handles to resize a box or move polygon vertices |
 | Box | B | Drag a rectangle |
-| Polygon | P | Move the mouse to preview the next edge (dashed line); click points; **Enter** or click first point to finish; **Esc** cancels |
+| Polygon | P | Preview next edge with a dashed line; click vertices; when the pointer is near the first point it highlights amber—click to close, or press **Enter**; **Esc** cancels |
 
 **Train / Val** sets the split for the current image (for YOLO export).
 

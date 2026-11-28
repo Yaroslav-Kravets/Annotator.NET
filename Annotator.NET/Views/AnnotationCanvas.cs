@@ -15,6 +15,9 @@ public class AnnotationCanvas : Control
     private const double HandleHitRadius = 8;
     private const double MinBoxSize = 0.005;
     private const double HandleDrawRadius = 5;
+    private const double CloseSnapRadiusPixels = 14;
+    private const double CloseSnapFirstHandleRadius = 8;
+    private static readonly IBrush CloseSnapHighlightFill = new SolidColorBrush(Color.Parse("#E6A817"));
     public static readonly StyledProperty<Bitmap?> ImageProperty =
         AvaloniaProperty.Register<AnnotationCanvas, Bitmap?>(nameof(Image));
 
@@ -175,18 +178,12 @@ public class AnnotationCanvas : Control
 
         if (Tool == EditorTool.Polygon)
         {
-            var norm = ToNormalized(p);
-            if (_polygonDraft.Count >= 3)
+            if (_polygonDraft.Count >= 3 && IsWithinCloseSnap(p, _polygonDraft[0]))
             {
-                var first = _polygonDraft[0];
-                var firstNorm = ToNormalized(first);
-                var dist = Math.Sqrt(Math.Pow(norm.X - firstNorm.X, 2) + Math.Pow(norm.Y - firstNorm.Y, 2));
-                if (dist < 0.02)
-                {
-                    FinishPolygon();
-                    return;
-                }
+                FinishPolygon();
+                return;
             }
+
             _polygonDraft.Add(p);
             InvalidateVisual();
         }
@@ -378,8 +375,22 @@ public class AnnotationCanvas : Control
         var dashedPen = new Pen(Brushes.White, 1, dashStyle: new DashStyle(new[] { 4.0, 4.0 }, 0));
         for (var i = 0; i < _polygonDraft.Count - 1; i++)
             ctx.DrawLine(pen, _polygonDraft[i], _polygonDraft[i + 1]);
-        foreach (var pt in _polygonDraft)
-            ctx.DrawEllipse(Brushes.White, null, pt, 4, 4);
+
+        var nearFirst = _polygonCursor is { } hover &&
+                        _polygonDraft.Count >= 3 &&
+                        IsWithinCloseSnap(hover, _polygonDraft[0]);
+
+        for (var i = 0; i < _polygonDraft.Count; i++)
+        {
+            var pt = _polygonDraft[i];
+            if (i == 0 && nearFirst)
+            {
+                var outline = new Pen(Brushes.Black, 1);
+                ctx.DrawEllipse(CloseSnapHighlightFill, outline, pt, CloseSnapFirstHandleRadius, CloseSnapFirstHandleRadius);
+            }
+            else
+                ctx.DrawEllipse(Brushes.White, null, pt, 4, 4);
+        }
 
         if (_polygonCursor is not { } cursor)
             return;
@@ -392,14 +403,15 @@ public class AnnotationCanvas : Control
 
         ctx.DrawLine(dashedPen, _polygonDraft[^1], cursor);
 
-        if (_polygonDraft.Count >= 3)
-        {
-            var cursorNorm = ToNormalized(cursor);
-            var firstNorm = ToNormalized(_polygonDraft[0]);
-            var dist = Math.Sqrt(Math.Pow(cursorNorm.X - firstNorm.X, 2) + Math.Pow(cursorNorm.Y - firstNorm.Y, 2));
-            if (dist < 0.02)
-                ctx.DrawLine(dashedPen, cursor, _polygonDraft[0]);
-        }
+        if (nearFirst)
+            ctx.DrawLine(dashedPen, cursor, _polygonDraft[0]);
+    }
+
+    private static bool IsWithinCloseSnap(Point a, Point b)
+    {
+        var dx = a.X - b.X;
+        var dy = a.Y - b.Y;
+        return Math.Sqrt(dx * dx + dy * dy) < CloseSnapRadiusPixels;
     }
 
     private void FinishPolygon()
