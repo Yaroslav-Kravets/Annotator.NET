@@ -104,6 +104,13 @@ public class AnnotationCanvas : Control
     {
         base.OnAttachedToVisualTree(e);
         Focusable = true;
+        DoubleTapped += OnPolygonDoubleTapped;
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        DoubleTapped -= OnPolygonDoubleTapped;
+        base.OnDetachedFromVisualTree(e);
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
@@ -187,6 +194,23 @@ public class AnnotationCanvas : Control
             _polygonDraft.Add(p);
             InvalidateVisual();
         }
+    }
+
+    private void OnPolygonDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (Tool != EditorTool.Polygon)
+            return;
+
+        var p = e.GetPosition(this);
+        if (!TryEnsureImageRect() || !_imageRect.Contains(p))
+            return;
+
+        if (_polygonDraft.Count < 3)
+            return;
+
+        _polygonDraft.RemoveAt(_polygonDraft.Count - 1);
+        FinishPolygon();
+        e.Handled = true;
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
