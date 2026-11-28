@@ -16,7 +16,7 @@ Desktop image annotator for YOLO object detection (boxes) and segmentation (poly
 
 **Rename a class:** select it, edit **Class name** on the right, click **Apply name**.
 
-**Delete a class:** select it, click **Delete class**. Allowed only if no annotation uses that class id.
+**Delete a class:** select it, click **Delete class**. Blocked with a message if any annotation still uses that class; otherwise a **Yes/No** confirmation runs before removal.
 
 **Save classes:** menu **Classes → Save classes…** — any file name ending in `.annotator-classes.json`.
 
@@ -32,7 +32,7 @@ Desktop image annotator for YOLO object detection (boxes) and segmentation (poly
 
 **Train / Val** sets the split for the current image (for YOLO export).
 
-**Delete ann.** removes the selected annotation (**Delete** key).
+**Delete ann.** (**Delete** key) asks **Yes/No** to remove the selected annotation; if none is selected, an error message is shown.
 
 ## Project files
 

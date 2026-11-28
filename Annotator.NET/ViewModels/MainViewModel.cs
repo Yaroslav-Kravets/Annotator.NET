@@ -186,6 +186,11 @@ public partial class MainViewModel : ObservableObject
             await _ui.ShowValidationAsync("Delete class", vr);
             return;
         }
+        var ok = await _ui.ConfirmAsync(
+            "Delete class",
+            $"Delete class \"{SelectedClassItem.Name}\"?");
+        if (!ok)
+            return;
         Classes.Remove(SelectedClassItem);
         Project.Classes = Classes.ToList();
         EnsureDefaultClass();
@@ -258,9 +263,24 @@ public partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void DeleteSelectedAnnotation()
+    private async Task DeleteSelectedAnnotationAsync()
     {
-        if (SelectedRow is null || SelectedAnnotation is null) return;
+        if (_ui is null)
+            return;
+        if (SelectedRow is null || SelectedAnnotation is null)
+        {
+            var vr = new ValidationResult();
+            vr.AddError("Select an annotation to delete.");
+            await _ui.ShowValidationAsync("Delete annotation", vr);
+            return;
+        }
+
+        var ok = await _ui.ConfirmAsync(
+            "Delete annotation",
+            "Remove this annotation from the current image?");
+        if (!ok)
+            return;
+
         SelectedRow.Item.Annotations.Remove(SelectedAnnotation);
         SelectedAnnotation = null;
         RefreshCurrentAnnotations();

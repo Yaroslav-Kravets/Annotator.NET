@@ -50,6 +50,6 @@ public partial class MainWindow : Window
         if (e.Key == Key.Right)
             vm.NextImageCommand.Execute(null);
         if (e.Key == Key.Delete)
-            vm.DeleteSelectedAnnotationCommand.Execute(null);
+            _ = vm.DeleteSelectedAnnotationCommand.ExecuteAsync(null);
     }
 }
