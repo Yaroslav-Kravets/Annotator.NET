@@ -51,6 +51,7 @@ public class AnnotationCanvas : Control
     private int _editHandleIndex = -1;
     private Annotation? _editTarget;
     private NormalizedBox? _editStartBox;
+    private bool _polygonSuppressPressUntilRelease;
 
     public Bitmap? Image
     {
@@ -104,13 +105,6 @@ public class AnnotationCanvas : Control
     {
         base.OnAttachedToVisualTree(e);
         Focusable = true;
-        DoubleTapped += OnPolygonDoubleTapped;
-    }
-
-    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
-    {
-        DoubleTapped -= OnPolygonDoubleTapped;
-        base.OnDetachedFromVisualTree(e);
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
@@ -185,32 +179,24 @@ public class AnnotationCanvas : Control
 
         if (Tool == EditorTool.Polygon)
         {
+            if (_polygonSuppressPressUntilRelease)
+                return;
+
+            if (e.ClickCount >= 2 && _polygonDraft.Count >= 3)
+            {
+                FinishPolygonFromPointer();
+                return;
+            }
+
             if (_polygonDraft.Count >= 3 && IsWithinCloseSnap(p, _polygonDraft[0]))
             {
-                FinishPolygon();
+                FinishPolygonFromPointer();
                 return;
             }
 
             _polygonDraft.Add(p);
             InvalidateVisual();
         }
-    }
-
-    private void OnPolygonDoubleTapped(object? sender, TappedEventArgs e)
-    {
-        if (Tool != EditorTool.Polygon)
-            return;
-
-        var p = e.GetPosition(this);
-        if (!TryEnsureImageRect() || !_imageRect.Contains(p))
-            return;
-
-        if (_polygonDraft.Count < 3)
-            return;
-
-        _polygonDraft.RemoveAt(_polygonDraft.Count - 1);
-        FinishPolygon();
-        e.Handled = true;
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
@@ -274,6 +260,7 @@ public class AnnotationCanvas : Control
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
+        _polygonSuppressPressUntilRelease = false;
         if (Tool == EditorTool.Box && _dragStart is not null && _dragCurrent is not null)
         {
             var a = ToNormalized(_dragStart.Value);
@@ -436,6 +423,12 @@ public class AnnotationCanvas : Control
         var dx = a.X - b.X;
         var dy = a.Y - b.Y;
         return Math.Sqrt(dx * dx + dy * dy) < CloseSnapRadiusPixels;
+    }
+
+    private void FinishPolygonFromPointer()
+    {
+        FinishPolygon();
+        _polygonSuppressPressUntilRelease = true;
     }
 
     private void FinishPolygon()
