@@ -1,0 +1,60 @@
+# Annotator.NET user manual
+
+Desktop image annotator for YOLO object detection (boxes) and segmentation (polygons).
+
+## Getting started
+
+1. **Open files** — pick one or more images (jpg, png, bmp).
+2. **Open folder** — add every image in a single folder (no subfolders).
+3. Pick an image from the list on the left. The status bar shows `current / total`.
+
+## Classes (labels)
+
+**Select a class** for new shapes: use the **class dropdown** on the toolbar (or the list on the right).
+
+**Add a class:** click **Add class**. A new id and name (`class0`, `class1`, …) are created and selected.
+
+**Rename a class:** select it, edit **Class name** on the right, click **Apply name**.
+
+**Delete a class:** select it, click **Delete class**. Allowed only if no annotation uses that class id.
+
+**Save classes:** menu **Classes → Save classes…** — any file name ending in `.annotator-classes.json`.
+
+**Load classes:** **Classes → Load classes…** — the app validates the file, then asks **Replace** (all classes) or **Merge** (same ids updated, new ids added). Replace is blocked if any annotation still uses a class id that would disappear.
+
+## Annotation tools
+
+| Tool | Shortcut | Action |
+|------|----------|--------|
+| Select | V | Click a box to select; drag to move |
+| Box | B | Drag a rectangle |
+| Polygon | P | Click points; **Enter** or click first point to finish; **Esc** cancels |
+
+**Train / Val** sets the split for the current image (for YOLO export).
+
+**Delete ann.** removes the selected annotation (**Delete** key).
+
+## Project files
+
+**Save project** / **Load project** — any name with extension **`.annotator.json`**.
+
+On load, the app validates JSON, version, classes, and annotations. Invalid files are rejected with an error list; your current session is kept.
+
+Warnings (e.g. missing image files on disk) may be shown but loading still succeeds.
+
+## YOLO export and import
+
+**Export YOLO** creates `detect/` and `segment/` folders with standard `data.yaml`, `images/`, and `labels/`.
+
+**Import YOLO** reads a `data.yaml` and label files into the project.
+
+## Keyboard shortcuts
+
+- **Ctrl+S** — Save project
+- **← / →** — Previous / next image
+- **V / B / P** — Select / Box / Polygon
+- **Delete** — Delete selected annotation
+
+## Help
+
+**Help → User manual** opens this document inside the app.

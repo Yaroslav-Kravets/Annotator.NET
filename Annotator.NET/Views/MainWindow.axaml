@@ -1,0 +1,96 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Annotator.NET.ViewModels"
+        xmlns:views="using:Annotator.NET.Views"
+        x:Class="Annotator.NET.Views.MainWindow"
+        x:DataType="vm:MainViewModel"
+        Title="Annotator.NET"
+        Width="1200" Height="800">
+  <DockPanel>
+    <Menu DockPanel.Dock="Top">
+      <MenuItem Header="File">
+        <MenuItem Header="Open files..." Command="{Binding OpenFilesCommand}" />
+        <MenuItem Header="Open folder..." Command="{Binding OpenFolderCommand}" />
+        <Separator />
+        <MenuItem Header="Save project..." Command="{Binding SaveProjectCommand}" InputGesture="Ctrl+S" />
+        <MenuItem Header="Load project..." Command="{Binding LoadProjectCommand}" />
+        <Separator />
+        <MenuItem Header="Export YOLO..." Command="{Binding ExportYoloCommand}" />
+        <MenuItem Header="Import YOLO data.yaml..." Command="{Binding ImportYoloCommand}" />
+      </MenuItem>
+      <MenuItem Header="Classes">
+        <MenuItem Header="Save classes..." Command="{Binding SaveClassesCommand}" />
+        <MenuItem Header="Load classes..." Command="{Binding LoadClassesCommand}" />
+      </MenuItem>
+      <MenuItem Header="Help">
+        <MenuItem Header="User manual..." Command="{Binding ShowManualCommand}" InputGesture="F1" />
+      </MenuItem>
+    </Menu>
+    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="8" Spacing="8">
+      <Button Content="Open files" Command="{Binding OpenFilesCommand}" />
+      <Button Content="Open folder" Command="{Binding OpenFolderCommand}" />
+      <Button Content="Save" Command="{Binding SaveProjectCommand}" />
+      <Button Content="Load" Command="{Binding LoadProjectCommand}" />
+      <Button Content="Export YOLO" Command="{Binding ExportYoloCommand}" />
+      <Button Content="Import YOLO" Command="{Binding ImportYoloCommand}" />
+      <ComboBox Width="180" ItemsSource="{Binding Classes}" SelectedItem="{Binding SelectedClassItem, Mode=TwoWay}">
+        <ComboBox.ItemTemplate>
+          <DataTemplate>
+            <TextBlock Text="{Binding Name}" />
+          </DataTemplate>
+        </ComboBox.ItemTemplate>
+      </ComboBox>
+      <Button Content="Add class" Command="{Binding AddClassCommand}" />
+      <TextBlock Text="Tool:" VerticalAlignment="Center" />
+      <ComboBox Width="120" SelectedItem="{Binding CurrentTool, Mode=TwoWay}">
+        <vm:EditorTool>Select</vm:EditorTool>
+        <vm:EditorTool>Box</vm:EditorTool>
+        <vm:EditorTool>Polygon</vm:EditorTool>
+      </ComboBox>
+      <Button Content="Train" Command="{Binding SetSplitTrainCommand}" />
+      <Button Content="Val" Command="{Binding SetSplitValCommand}" />
+      <Button Content="Delete ann." Command="{Binding DeleteSelectedAnnotationCommand}" />
+    </StackPanel>
+    <TextBlock DockPanel.Dock="Bottom" Margin="8,4" Text="{Binding StatusText}" />
+    <Grid ColumnDefinitions="260,*,280" Margin="8">
+      <ListBox Grid.Column="0" ItemsSource="{Binding ImageRows}" SelectedItem="{Binding SelectedRow}">
+        <ListBox.ItemTemplate>
+          <DataTemplate>
+            <TextBlock Text="{Binding Display}" />
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+      <views:AnnotationCanvas x:Name="Canvas" Grid.Column="1" Margin="8,0"
+                               Image="{Binding CurrentBitmap}"
+                               Annotations="{Binding CurrentAnnotations}"
+                               Tool="{Binding CurrentTool}"
+                               ClassId="{Binding SelectedClassId}"
+                               LabelClasses="{Binding Classes}"
+                               SelectedAnnotation="{Binding SelectedAnnotation}"
+                               MinHeight="400" />
+      <StackPanel Grid.Column="2" Spacing="8">
+        <TextBlock Text="Classes" FontWeight="Bold" />
+        <ListBox ItemsSource="{Binding Classes}" SelectedItem="{Binding SelectedClassItem, Mode=TwoWay}" Height="120">
+          <ListBox.ItemTemplate>
+            <DataTemplate>
+              <TextBlock Text="{Binding Name}" />
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        <TextBox Text="{Binding EditClassName, Mode=TwoWay}" Watermark="Class name" />
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Button Content="Apply name" Command="{Binding ApplyClassRenameCommand}" />
+          <Button Content="Delete class" Command="{Binding DeleteSelectedClassCommand}" />
+        </StackPanel>
+        <TextBlock Text="Current annotations" FontWeight="Bold" />
+        <ListBox ItemsSource="{Binding CurrentAnnotations}" SelectedItem="{Binding SelectedAnnotation}" Height="260">
+          <ListBox.ItemTemplate>
+            <DataTemplate>
+              <TextBlock Text="{Binding Kind}" />
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </StackPanel>
+    </Grid>
+  </DockPanel>
+</Window>

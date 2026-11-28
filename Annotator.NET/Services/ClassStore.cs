@@ -1,0 +1,43 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Annotator.NET.Models;
+
+namespace Annotator.NET.Services;
+
+public static class ClassStore
+{
+    private static readonly JsonSerializerOptions Options = new()
+    {
+        WriteIndented = true,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+    };
+
+    public static void Save(IReadOnlyList<LabelClass> classes, string path)
+    {
+        FileFormat.EnsureExtension(path, FileFormat.ClassesExtension);
+        var file = new ClassListFile { Classes = classes.ToList() };
+        File.WriteAllText(path, JsonSerializer.Serialize(file, Options));
+    }
+
+    public static (ClassListFile File, ValidationResult Validation) Load(string path)
+    {
+        FileFormat.EnsureExtension(path, FileFormat.ClassesExtension);
+        ClassListFile file;
+        try
+        {
+            file = JsonSerializer.Deserialize<ClassListFile>(File.ReadAllText(path), Options)
+                   ?? new ClassListFile();
+        }
+        catch (JsonException ex)
+        {
+            var vr = new ValidationResult();
+            vr.AddError($"Invalid JSON: {ex.Message}");
+            throw new ProjectValidationException(vr);
+        }
+        var validation = ClassListValidator.Validate(file);
+        if (!validation.IsValid)
+            throw new ProjectValidationException(validation);
+        return (file, validation);
+    }
+}
