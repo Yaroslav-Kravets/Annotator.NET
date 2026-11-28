@@ -37,6 +37,7 @@ public class AnnotationCanvas : Control
     private Point? _dragStart;
     private Point? _dragCurrent;
     private readonly List<Point> _polygonDraft = new();
+    private Point? _polygonCursor;
     private Annotation? _moving;
     private Point _moveStart;
     private NormalizedBox? _moveStartBox;
@@ -83,6 +84,11 @@ public class AnnotationCanvas : Control
         AnnotationsProperty.Changed.AddClassHandler<AnnotationCanvas>((c, _) => c.InvalidateVisual());
         ImageProperty.Changed.AddClassHandler<AnnotationCanvas>((c, _) => c.InvalidateVisual());
         AffectsRender<AnnotationCanvas>(ToolProperty, ClassIdProperty);
+        ToolProperty.Changed.AddClassHandler<AnnotationCanvas>((c, e) =>
+        {
+            if (e.NewValue is not EditorTool.Polygon)
+                c._polygonCursor = null;
+        });
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -96,7 +102,7 @@ public class AnnotationCanvas : Control
         base.OnPointerPressed(e);
         Focus();
         var p = e.GetPosition(this);
-        if (Image is null || !_imageRect.Contains(p))
+        if (!TryEnsureImageRect() || !_imageRect.Contains(p))
             return;
 
         if (Tool == EditorTool.Select)
@@ -192,6 +198,13 @@ public class AnnotationCanvas : Control
             }
 
             InvalidateVisual();
+            return;
+        }
+
+        if (Tool == EditorTool.Polygon && TryEnsureImageRect())
+        {
+            _polygonCursor = _imageRect.Contains(p) ? p : null;
+            InvalidateVisual();
         }
     }
 
@@ -233,6 +246,7 @@ public class AnnotationCanvas : Control
         if (e.Key == Key.Escape)
         {
             _polygonDraft.Clear();
+            _polygonCursor = null;
             _dragStart = null;
             _dragCurrent = null;
             InvalidateVisual();
@@ -258,7 +272,7 @@ public class AnnotationCanvas : Control
         if (Tool == EditorTool.Box && _dragStart is not null && _dragCurrent is not null)
             DrawDraftBox(context, _dragStart.Value, _dragCurrent.Value);
 
-        if (_polygonDraft.Count > 0)
+        if (Tool == EditorTool.Polygon && (_polygonDraft.Count > 0 || _polygonCursor is not null))
             DrawDraftPolygon(context);
     }
 
@@ -299,10 +313,31 @@ public class AnnotationCanvas : Control
     private void DrawDraftPolygon(DrawingContext ctx)
     {
         var pen = new Pen(Brushes.White, 2);
+        var dashedPen = new Pen(Brushes.White, 1, dashStyle: new DashStyle(new[] { 4.0, 4.0 }, 0));
         for (var i = 0; i < _polygonDraft.Count - 1; i++)
             ctx.DrawLine(pen, _polygonDraft[i], _polygonDraft[i + 1]);
         foreach (var pt in _polygonDraft)
             ctx.DrawEllipse(Brushes.White, null, pt, 4, 4);
+
+        if (_polygonCursor is not { } cursor)
+            return;
+
+        if (_polygonDraft.Count == 0)
+        {
+            ctx.DrawEllipse(Brushes.White, null, cursor, 4, 4);
+            return;
+        }
+
+        ctx.DrawLine(dashedPen, _polygonDraft[^1], cursor);
+
+        if (_polygonDraft.Count >= 3)
+        {
+            var cursorNorm = ToNormalized(cursor);
+            var firstNorm = ToNormalized(_polygonDraft[0]);
+            var dist = Math.Sqrt(Math.Pow(cursorNorm.X - firstNorm.X, 2) + Math.Pow(cursorNorm.Y - firstNorm.Y, 2));
+            if (dist < 0.02)
+                ctx.DrawLine(dashedPen, cursor, _polygonDraft[0]);
+        }
     }
 
     private void FinishPolygon()
@@ -318,6 +353,7 @@ public class AnnotationCanvas : Control
         }
         var ann = new Annotation { ClassId = ClassId, Kind = AnnotationKind.Polygon, PolygonPoints = pts };
         _polygonDraft.Clear();
+        _polygonCursor = null;
         AnnotationCreated?.Invoke(this, ann);
         InvalidateVisual();
     }
@@ -405,6 +441,14 @@ public class AnnotationCanvas : Control
         dx = Math.Clamp(dx, -minX, 1 - maxX);
         dy = Math.Clamp(dy, -minY, 1 - maxY);
         return (dx, dy);
+    }
+
+    private bool TryEnsureImageRect()
+    {
+        if (Image is null || Bounds.Width <= 0 || Bounds.Height <= 0)
+            return false;
+        _imageRect = ComputeImageRect();
+        return true;
     }
 
     private Rect ComputeImageRect()
