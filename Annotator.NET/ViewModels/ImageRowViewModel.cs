@@ -16,11 +16,9 @@ public sealed class ImageRowViewModel
 
     public string Display => this.Item.FileName;
 
-    public string Split => this.Item.Split.ToString();
-
     public int AnnotationCount => this.Item.Annotations.Count;
 
     public bool Missing => !File.Exists(this.Item.AbsolutePath);
 
-    public string StatusPrefix => this.Missing ? "!" : this.Split[0].ToString();
+    public string StatusPrefix => this.Missing ? "!" : string.Empty;
 }

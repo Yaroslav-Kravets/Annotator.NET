@@ -361,30 +361,6 @@ public partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void SetSplitTrain()
-    {
-        if (this.SelectedRow is null)
-        {
-            return;
-        }
-
-        this.SelectedRow.Item.Split = DatasetSplit.Train;
-        this.RefreshImageRow(this.SelectedRow);
-    }
-
-    [RelayCommand]
-    private void SetSplitVal()
-    {
-        if (this.SelectedRow is null)
-        {
-            return;
-        }
-
-        this.SelectedRow.Item.Split = DatasetSplit.Val;
-        this.RefreshImageRow(this.SelectedRow);
-    }
-
-    [RelayCommand]
     private async Task DeleteSelectedAnnotationAsync()
     {
         if (this.ui is null)

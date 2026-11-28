@@ -6,7 +6,7 @@ Desktop image annotator for YOLO training: bounding boxes and segmentation polyg
 
 ## Working in a project
 
-All work happens in an open **project** in the app: image paths, train/val splits, class labels, and annotations are kept in memory until you save.
+All work happens in an open **project** in the app: image paths, class labels, and annotations are kept in memory until you save.
 
 1. Open images (folder or files) and annotate.
 2. **Save project** regularly to any `your-name.annotator.json` file so nothing is lost.

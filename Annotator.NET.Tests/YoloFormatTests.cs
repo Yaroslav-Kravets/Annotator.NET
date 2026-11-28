@@ -43,7 +43,7 @@ public class YoloFormatTests
             var project = new AnnotationProject
             {
                 Classes = { new LabelClass { Id = 0, Name = "cat" } },
-                Images = { new ImageItem { AbsolutePath = CreateTinyPng(dir), Split = DatasetSplit.Train } },
+                Images = { new ImageItem { AbsolutePath = CreateTinyPng(dir) } },
             };
             project.Images[0].Annotations.Add(new Annotation
             {
@@ -55,6 +55,8 @@ public class YoloFormatTests
             YoloExporter.Export(project, dir);
             Assert.True(File.Exists(Path.Combine(dir, "detect", "data.yaml")));
             Assert.True(File.Exists(Path.Combine(dir, "segment", "data.yaml")));
+            Assert.False(Directory.Exists(Path.Combine(dir, "detect", "images", "val")));
+            Assert.False(Directory.Exists(Path.Combine(dir, "segment", "images", "val")));
         }
         finally
         {

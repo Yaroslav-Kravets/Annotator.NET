@@ -24,13 +24,11 @@ public static class YoloExporter
 
     private static void ExportDataset(AnnotationProject project, string datasetRoot, bool detect)
     {
-        var hasVal = project.Images.Any(i => i.Split == DatasetSplit.Val);
-        EnsureDirs(datasetRoot, hasVal);
+        EnsureDirs(datasetRoot);
 
         foreach (var image in project.Images)
         {
-            var split = image.Split == DatasetSplit.Val ? "val" : "train";
-            var destImageDir = Path.Combine(datasetRoot, "images", split);
+            var destImageDir = Path.Combine(datasetRoot, "images", "train");
             var destName = Path.GetFileName(image.AbsolutePath);
             var destImage = Path.Combine(destImageDir, destName);
 
@@ -39,25 +37,19 @@ public static class YoloExporter
                 LinkOrCopy(image.AbsolutePath, destImage);
             }
 
-            var labelDir = Path.Combine(datasetRoot, "labels", split);
-            Directory.CreateDirectory(labelDir);
+            var labelDir = Path.Combine(datasetRoot, "labels", "train");
             var labelPath = Path.Combine(labelDir, Path.GetFileNameWithoutExtension(destName) + ".txt");
             var lines = BuildLabelLines(image, detect);
             File.WriteAllLines(labelPath, lines);
         }
 
-        WriteDataYaml(datasetRoot, project.Classes, hasVal);
+        WriteDataYaml(datasetRoot, project.Classes);
     }
 
-    private static void EnsureDirs(string datasetRoot, bool hasVal)
+    private static void EnsureDirs(string datasetRoot)
     {
         Directory.CreateDirectory(Path.Combine(datasetRoot, "images", "train"));
         Directory.CreateDirectory(Path.Combine(datasetRoot, "labels", "train"));
-        if (hasVal)
-        {
-            Directory.CreateDirectory(Path.Combine(datasetRoot, "images", "val"));
-            Directory.CreateDirectory(Path.Combine(datasetRoot, "labels", "val"));
-        }
     }
 
     private static List<string> BuildLabelLines(ImageItem image, bool detect)
@@ -94,14 +86,14 @@ public static class YoloExporter
         return lines;
     }
 
-    private static void WriteDataYaml(string datasetRoot, IReadOnlyList<LabelClass> classes, bool hasVal)
+    private static void WriteDataYaml(string datasetRoot, IReadOnlyList<LabelClass> classes)
     {
         var names = classes.OrderBy(c => c.Id).ToDictionary(c => c.Id, c => c.Name);
         var dict = new Dictionary<string, object?>
         {
             ["path"] = datasetRoot,
             ["train"] = "images/train",
-            ["val"] = hasVal ? "images/val" : "images/train",
+            ["val"] = "images/train",
             ["names"] = names,
         };
 

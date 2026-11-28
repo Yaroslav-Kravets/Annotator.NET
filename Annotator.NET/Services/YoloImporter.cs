@@ -38,16 +38,13 @@ public static class YoloImporter
         var trainSpec = GetNode(root, "train");
         var valSpec = GetNode(root, "val");
 
-        ImportSplit(project, datasetRoot, trainSpec, DatasetSplit.Train);
-        if (valSpec is not null)
-        {
-            ImportSplit(project, datasetRoot, valSpec, DatasetSplit.Val);
-        }
+        ImportImages(project, datasetRoot, trainSpec);
+        ImportImages(project, datasetRoot, valSpec);
 
         return project;
     }
 
-    private static void ImportSplit(AnnotationProject project, string datasetRoot, YamlNode? spec, DatasetSplit split)
+    private static void ImportImages(AnnotationProject project, string datasetRoot, YamlNode? spec)
     {
         if (spec is null)
         {
@@ -62,7 +59,7 @@ public static class YoloImporter
                 continue;
             }
 
-            var item = new ImageItem { AbsolutePath = full, Split = split };
+            var item = new ImageItem { AbsolutePath = full };
             var labelPath = LabelPathForImage(datasetRoot, full);
             if (File.Exists(labelPath))
             {

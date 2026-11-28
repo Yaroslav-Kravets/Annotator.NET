@@ -32,8 +32,6 @@ Desktop image annotator for YOLO object detection (boxes) and segmentation (poly
 
 **Right-click** a box or polygon (any tool) to change its class; the menu shows a check on the annotation’s current class. Choosing a class also updates the toolbar class for new shapes. After drawing a box or closing a polygon, the same class menu opens automatically (last-selected class checked).
 
-**Train / Val** sets the split for the current image (for YOLO export).
-
 **Delete ann.** (**Delete** key) asks **Yes/No** to remove the selected annotation; if none is selected, an error message is shown.
 
 ## Project files
@@ -46,7 +44,7 @@ Warnings (e.g. missing image files on disk) may be shown but loading still succe
 
 ## YOLO export and import
 
-**Export YOLO** creates `detect/` and `segment/` folders with standard `data.yaml`, `images/`, and `labels/`.
+**Export YOLO** creates `detect/` and `segment/` folders with standard `data.yaml`, `images/train`, and `labels/train` (all project images; `val` in `data.yaml` points at the same train folder).
 
 **Import YOLO** reads a `data.yaml` and label files into the project.
 

@@ -47,8 +47,6 @@
         <vm:EditorTool>Box</vm:EditorTool>
         <vm:EditorTool>Polygon</vm:EditorTool>
       </ComboBox>
-      <Button Content="Train" Command="{Binding SetSplitTrainCommand}" />
-      <Button Content="Val" Command="{Binding SetSplitValCommand}" />
       <Button Content="Delete ann." Command="{Binding DeleteSelectedAnnotationCommand}" />
     </StackPanel>
     <TextBlock DockPanel.Dock="Bottom" Margin="8,4" Text="{Binding StatusText}" />
