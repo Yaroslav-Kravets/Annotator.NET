@@ -26,29 +26,7 @@
         <MenuItem Header="User manual..." Command="{Binding ShowManualCommand}" InputGesture="F1" />
       </MenuItem>
     </Menu>
-    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="8" Spacing="8">
-      <Button Content="Open files" Command="{Binding OpenFilesCommand}" />
-      <Button Content="Open folder" Command="{Binding OpenFolderCommand}" />
-      <Button Content="Save" Command="{Binding SaveProjectCommand}" />
-      <Button Content="Load" Command="{Binding LoadProjectCommand}" />
-      <Button Content="Export YOLO" Command="{Binding ExportYoloCommand}" />
-      <Button Content="Import YOLO" Command="{Binding ImportYoloCommand}" />
-      <ComboBox Width="180" ItemsSource="{Binding Classes}" SelectedItem="{Binding SelectedClassItem, Mode=TwoWay}">
-        <ComboBox.ItemTemplate>
-          <DataTemplate>
-            <TextBlock Text="{Binding Name}" />
-          </DataTemplate>
-        </ComboBox.ItemTemplate>
-      </ComboBox>
-      <Button Content="Add class" Command="{Binding AddClassCommand}" />
-      <TextBlock Text="Tool:" VerticalAlignment="Center" />
-      <ComboBox Width="120" SelectedItem="{Binding CurrentTool, Mode=TwoWay}">
-        <vm:EditorTool>Select</vm:EditorTool>
-        <vm:EditorTool>Box</vm:EditorTool>
-        <vm:EditorTool>Polygon</vm:EditorTool>
-      </ComboBox>
-      <Button Content="Delete ann." Command="{Binding DeleteSelectedAnnotationCommand}" />
-    </StackPanel>
+    <views:MainToolBar DockPanel.Dock="Top" DataContext="{Binding}" />
     <TextBlock DockPanel.Dock="Bottom" Margin="8,4" Text="{Binding StatusText}" />
     <Grid ColumnDefinitions="260,*,280" Margin="8">
       <ListBox Grid.Column="0" ItemsSource="{Binding ImageRows}" SelectedItem="{Binding SelectedRow}">

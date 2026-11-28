@@ -8,11 +8,13 @@ Desktop image annotator for YOLO object detection (boxes) and segmentation (poly
 2. **Open folder** — add every image in a single folder (no subfolders).
 3. Pick an image from the list on the left. The status bar shows `current / total`.
 
+The **toolbar** under the menu uses **icons**; hover an icon for its action and **keyboard shortcut** (where one exists).
+
 ## Classes (labels)
 
 **Select a class** for new shapes: use the **class dropdown** on the toolbar (or the list on the right).
 
-**Add a class:** click **Add class**. A new id and name (`class0`, `class1`, …) are created and selected.
+**Add a class:** click the **+** icon on the toolbar (tooltip: Add class). A new id and name (`class0`, `class1`, …) are created and selected.
 
 **Rename a class:** select it, edit **Class name** on the right, click **Apply name**.
 
