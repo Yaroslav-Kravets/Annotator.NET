@@ -283,7 +283,7 @@ public class AnnotationCanvas : Control
         if (ann.Kind == AnnotationKind.Box && ann.Box is not null)
         {
             var r = ToView(ann.Box);
-            ctx.DrawRectangle(null, pen, r);
+            ctx.DrawRectangle(SemiTransparentFill(color), pen, r);
         }
         else if (ann.Kind == AnnotationKind.Polygon && ann.PolygonPoints.Count >= 4)
         {
@@ -296,8 +296,7 @@ public class AnnotationCanvas : Control
                     gc.LineTo(ToViewPoint(ann.PolygonPoints[i], ann.PolygonPoints[i + 1]));
                 gc.EndFigure(true);
             }
-            var c = ((SolidColorBrush)color).Color;
-            ctx.DrawGeometry(new SolidColorBrush(Color.FromArgb(64, c.R, c.G, c.B)), pen, geo);
+            ctx.DrawGeometry(SemiTransparentFill(color), pen, geo);
         }
     }
 
@@ -307,7 +306,15 @@ public class AnnotationCanvas : Control
         var y = Math.Min(a.Y, b.Y);
         var w = Math.Abs(a.X - b.X);
         var h = Math.Abs(a.Y - b.Y);
-        ctx.DrawRectangle(null, new Pen(Brushes.White, 1, dashStyle: new DashStyle(new[] { 4.0, 4.0 }, 0)), new Rect(x, y, w, h));
+        if (w < 2 || h < 2)
+            return;
+
+        var rect = new Rect(x, y, w, h);
+        var dashedPen = new Pen(Brushes.White, 1, dashStyle: new DashStyle(new[] { 4.0, 4.0 }, 0));
+        ctx.DrawRectangle(SemiTransparentFill(Brushes.White), dashedPen, rect);
+
+        foreach (var corner in new[] { new Point(x, y), new Point(x + w, y), new Point(x + w, y + h), new Point(x, y + h) })
+            ctx.DrawEllipse(Brushes.White, null, corner, 4, 4);
     }
 
     private void DrawDraftPolygon(DrawingContext ctx)
@@ -489,4 +496,11 @@ public class AnnotationCanvas : Control
     }
 
     private static double Clamp01(double v) => Math.Clamp(v, 0, 1);
+
+    private static SolidColorBrush SemiTransparentFill(IBrush brush, byte alpha = 64)
+    {
+        if (brush is SolidColorBrush solid)
+            return new SolidColorBrush(Color.FromArgb(alpha, solid.Color.R, solid.Color.G, solid.Color.B));
+        return new SolidColorBrush(Color.FromArgb(alpha, 255, 255, 255));
+    }
 }
