@@ -1,4 +1,11 @@
-using System.Collections.Specialized;
+// ---------------------------------------------------------------------------
+// Project: Annotator.NET
+// Copyright (c) beeengine
+// Author: Yaroslav Kravets <beeengine1983@gmail.com>
+// ---------------------------------------------------------------------------
+
+namespace Annotator.NET.Views;
+
 using Annotator.NET.Models;
 using Annotator.NET.ViewModels;
 using Avalonia;
@@ -6,9 +13,6 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
-using Avalonia.Threading;
-
-namespace Annotator.NET.Views;
 
 public class AnnotationCanvas : Control
 {
@@ -37,57 +41,59 @@ public class AnnotationCanvas : Control
         AvaloniaProperty.Register<AnnotationCanvas, Annotation?>(nameof(SelectedAnnotation));
 
     public event EventHandler<Annotation>? AnnotationCreated;
+
     public event EventHandler<Annotation?>? SelectionChanged;
+
     public event EventHandler<AnnotationClassChangedEventArgs>? AnnotationClassChanged;
 
-    private Rect _imageRect;
-    private Point? _dragStart;
-    private Point? _dragCurrent;
-    private readonly List<Point> _polygonDraft = new();
-    private Point? _polygonCursor;
-    private Annotation? _moving;
-    private Point _moveStart;
-    private NormalizedBox? _moveStartBox;
-    private List<double>? _moveStartPolygon;
-    private int _editHandleIndex = -1;
-    private Annotation? _editTarget;
-    private NormalizedBox? _editStartBox;
-    private bool _polygonSuppressPressUntilRelease;
+    private readonly List<Point> polygonDraft = new();
+    private Rect imageRect;
+    private Point? dragStart;
+    private Point? dragCurrent;
+    private Point? polygonCursor;
+    private Annotation? moving;
+    private Point moveStart;
+    private NormalizedBox? moveStartBox;
+    private List<double>? moveStartPolygon;
+    private int editHandleIndex = -1;
+    private Annotation? editTarget;
+    private NormalizedBox? editStartBox;
+    private bool polygonSuppressPressUntilRelease;
 
     public Bitmap? Image
     {
-        get => GetValue(ImageProperty);
-        set => SetValue(ImageProperty, value);
+        get => this.GetValue(ImageProperty);
+        set => this.SetValue(ImageProperty, value);
     }
 
     public IList<Annotation>? Annotations
     {
-        get => GetValue(AnnotationsProperty);
-        set => SetValue(AnnotationsProperty, value);
+        get => this.GetValue(AnnotationsProperty);
+        set => this.SetValue(AnnotationsProperty, value);
     }
 
     public EditorTool Tool
     {
-        get => GetValue(ToolProperty);
-        set => SetValue(ToolProperty, value);
+        get => this.GetValue(ToolProperty);
+        set => this.SetValue(ToolProperty, value);
     }
 
     public int ClassId
     {
-        get => GetValue(ClassIdProperty);
-        set => SetValue(ClassIdProperty, value);
+        get => this.GetValue(ClassIdProperty);
+        set => this.SetValue(ClassIdProperty, value);
     }
 
     public IList<LabelClass>? LabelClasses
     {
-        get => GetValue(LabelClassesProperty);
-        set => SetValue(LabelClassesProperty, value);
+        get => this.GetValue(LabelClassesProperty);
+        set => this.SetValue(LabelClassesProperty, value);
     }
 
     public Annotation? SelectedAnnotation
     {
-        get => GetValue(SelectedAnnotationProperty);
-        set => SetValue(SelectedAnnotationProperty, value);
+        get => this.GetValue(SelectedAnnotationProperty);
+        set => this.SetValue(SelectedAnnotationProperty, value);
     }
 
     static AnnotationCanvas()
@@ -98,118 +104,126 @@ public class AnnotationCanvas : Control
         ToolProperty.Changed.AddClassHandler<AnnotationCanvas>((c, e) =>
         {
             if (e.NewValue is not EditorTool.Polygon)
-                c._polygonCursor = null;
+            {
+                c.polygonCursor = null;
+            }
         });
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-        Focusable = true;
+        this.Focusable = true;
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
-        Focus();
+        this.Focus();
         var p = e.GetPosition(this);
-        if (!TryEnsureImageRect() || !_imageRect.Contains(p))
+        if (!this.TryEnsureImageRect() || !this.imageRect.Contains(p))
+        {
             return;
+        }
 
         if (e.GetCurrentPoint(this).Properties.IsRightButtonPressed)
         {
-            var hit = HitTest(p);
+            var hit = this.HitTest(p);
             if (hit is null)
+            {
                 return;
+            }
 
-            SelectedAnnotation = hit;
-            SelectionChanged?.Invoke(this, hit);
-            ShowChangeClassMenu(hit);
+            this.SelectedAnnotation = hit;
+            this.SelectionChanged?.Invoke(this, hit);
+            this.ShowChangeClassMenu(hit);
             e.Handled = true;
             return;
         }
 
-        if (Tool == EditorTool.Select)
+        if (this.Tool == EditorTool.Select)
         {
-            _editTarget = null;
-            _editHandleIndex = -1;
-            _editStartBox = null;
-            _moving = null;
-            _moveStartPolygon = null;
-            _moveStartBox = null;
+            this.editTarget = null;
+            this.editHandleIndex = -1;
+            this.editStartBox = null;
+            this.moving = null;
+            this.moveStartPolygon = null;
+            this.moveStartBox = null;
 
-            if (TryHitHandleOnAnnotations(p, out var handleAnn, out var handleIndex) && handleAnn is not null)
+            if (this.TryHitHandleOnAnnotations(p, out var handleAnn, out var handleIndex) && handleAnn is not null)
             {
-                SelectedAnnotation = handleAnn;
-                SelectionChanged?.Invoke(this, handleAnn);
-                _editTarget = handleAnn;
-                _editHandleIndex = handleIndex;
+                this.SelectedAnnotation = handleAnn;
+                this.SelectionChanged?.Invoke(this, handleAnn);
+                this.editTarget = handleAnn;
+                this.editHandleIndex = handleIndex;
                 if (handleAnn.Kind == AnnotationKind.Box && handleAnn.Box is not null)
                 {
-                    _editStartBox = new NormalizedBox
+                    this.editStartBox = new NormalizedBox
                     {
                         X = handleAnn.Box.X,
                         Y = handleAnn.Box.Y,
                         Width = handleAnn.Box.Width,
-                        Height = handleAnn.Box.Height
+                        Height = handleAnn.Box.Height,
                     };
                 }
             }
             else
             {
-                var hit = HitTest(p);
-                SelectedAnnotation = hit;
-                SelectionChanged?.Invoke(this, hit);
+                var hit = this.HitTest(p);
+                this.SelectedAnnotation = hit;
+                this.SelectionChanged?.Invoke(this, hit);
                 if (hit?.Kind == AnnotationKind.Box && hit.Box is not null)
                 {
-                    _moving = hit;
-                    _moveStart = p;
-                    _moveStartBox = new NormalizedBox
+                    this.moving = hit;
+                    this.moveStart = p;
+                    this.moveStartBox = new NormalizedBox
                     {
                         X = hit.Box.X,
                         Y = hit.Box.Y,
                         Width = hit.Box.Width,
-                        Height = hit.Box.Height
+                        Height = hit.Box.Height,
                     };
                 }
                 else if (hit?.Kind == AnnotationKind.Polygon && hit.PolygonPoints.Count >= 6)
                 {
-                    _moving = hit;
-                    _moveStart = p;
-                    _moveStartPolygon = hit.PolygonPoints.ToList();
+                    this.moving = hit;
+                    this.moveStart = p;
+                    this.moveStartPolygon = hit.PolygonPoints.ToList();
                 }
             }
 
-            InvalidateVisual();
+            this.InvalidateVisual();
             return;
         }
 
-        if (Tool == EditorTool.Box)
+        if (this.Tool == EditorTool.Box)
         {
-            _dragStart = p;
-            _dragCurrent = p;
+            this.dragStart = p;
+            this.dragCurrent = p;
             return;
         }
 
-        if (Tool == EditorTool.Polygon)
+        if (this.Tool == EditorTool.Polygon)
         {
-            if (_polygonSuppressPressUntilRelease)
-                return;
-
-            if (e.ClickCount >= 2 && _polygonDraft.Count >= 3)
+            if (this.polygonSuppressPressUntilRelease)
             {
-                FinishPolygonFromPointer();
                 return;
             }
 
-            if (_polygonDraft.Count >= 3 && IsWithinCloseSnap(p, _polygonDraft[0]))
+            if (e.ClickCount >= 2 && this.polygonDraft.Count >= 3)
             {
-                FinishPolygonFromPointer();
+                this.FinishPolygonFromPointer();
                 return;
             }
 
-            _polygonDraft.Add(p);
-            InvalidateVisual();
+            if (this.polygonDraft.Count >= 3 && IsWithinCloseSnap(p, this.polygonDraft[0]))
+            {
+                this.FinishPolygonFromPointer();
+                return;
+            }
+
+            this.polygonDraft.Add(p);
+            this.InvalidateVisual();
         }
     }
 
@@ -217,68 +231,72 @@ public class AnnotationCanvas : Control
     {
         base.OnPointerMoved(e);
         var p = e.GetPosition(this);
-        if (Tool == EditorTool.Box && _dragStart is not null)
+        if (this.Tool == EditorTool.Box && this.dragStart is not null)
         {
-            _dragCurrent = p;
-            InvalidateVisual();
+            this.dragCurrent = p;
+            this.InvalidateVisual();
             return;
         }
 
-        if (Tool == EditorTool.Select && _editTarget is not null && _editHandleIndex >= 0)
+        if (this.Tool == EditorTool.Select && this.editTarget is not null && this.editHandleIndex >= 0)
         {
-            var norm = ToNormalized(p);
-            if (_editTarget.Kind == AnnotationKind.Box && _editTarget.Box is not null && _editStartBox is not null)
-                ApplyBoxCornerDrag(_editTarget.Box, _editStartBox, _editHandleIndex, norm);
-            else if (_editTarget.Kind == AnnotationKind.Polygon)
-                ApplyPolygonVertexDrag(_editTarget.PolygonPoints, _editHandleIndex, norm);
+            var norm = this.ToNormalized(p);
+            if (this.editTarget.Kind == AnnotationKind.Box && this.editTarget.Box is not null && this.editStartBox is not null)
+            {
+                ApplyBoxCornerDrag(this.editTarget.Box, this.editStartBox, this.editHandleIndex, norm);
+            }
+            else if (this.editTarget.Kind == AnnotationKind.Polygon)
+            {
+                ApplyPolygonVertexDrag(this.editTarget.PolygonPoints, this.editHandleIndex, norm);
+            }
 
-            InvalidateVisual();
+            this.InvalidateVisual();
             return;
         }
 
-        if (Tool == EditorTool.Select && _moving is not null)
+        if (this.Tool == EditorTool.Select && this.moving is not null)
         {
-            var startNorm = ToNormalized(_moveStart);
-            var curNorm = ToNormalized(p);
+            var startNorm = this.ToNormalized(this.moveStart);
+            var curNorm = this.ToNormalized(p);
             var dx = curNorm.X - startNorm.X;
             var dy = curNorm.Y - startNorm.Y;
 
-            if (_moving.Kind == AnnotationKind.Box && _moveStartBox is not null && _moving.Box is not null)
+            if (this.moving.Kind == AnnotationKind.Box && this.moveStartBox is not null && this.moving.Box is not null)
             {
-                _moving.Box.X = Clamp01(_moveStartBox.X + dx);
-                _moving.Box.Y = Clamp01(_moveStartBox.Y + dy);
-                _moving.Box.Width = _moveStartBox.Width;
-                _moving.Box.Height = _moveStartBox.Height;
+                this.moving.Box.X = Clamp01(this.moveStartBox.X + dx);
+                this.moving.Box.Y = Clamp01(this.moveStartBox.Y + dy);
+                this.moving.Box.Width = this.moveStartBox.Width;
+                this.moving.Box.Height = this.moveStartBox.Height;
             }
-            else if (_moving.Kind == AnnotationKind.Polygon && _moveStartPolygon is not null)
+            else if (this.moving.Kind == AnnotationKind.Polygon && this.moveStartPolygon is not null)
             {
-                var (cdx, cdy) = ClampPolygonMoveDelta(_moveStartPolygon, dx, dy);
-                for (var i = 0; i < _moveStartPolygon.Count; i += 2)
+                var (cdx, cdy) = ClampPolygonMoveDelta(this.moveStartPolygon, dx, dy);
+                for (var i = 0; i < this.moveStartPolygon.Count; i += 2)
                 {
-                    _moving.PolygonPoints[i] = _moveStartPolygon[i] + cdx;
-                    _moving.PolygonPoints[i + 1] = _moveStartPolygon[i + 1] + cdy;
+                    this.moving.PolygonPoints[i] = this.moveStartPolygon[i] + cdx;
+                    this.moving.PolygonPoints[i + 1] = this.moveStartPolygon[i + 1] + cdy;
                 }
             }
 
-            InvalidateVisual();
+            this.InvalidateVisual();
             return;
         }
 
-        if (Tool == EditorTool.Polygon && TryEnsureImageRect())
+        if (this.Tool == EditorTool.Polygon && this.TryEnsureImageRect())
         {
-            _polygonCursor = _imageRect.Contains(p) ? p : null;
-            InvalidateVisual();
+            this.polygonCursor = this.imageRect.Contains(p) ? p : null;
+            this.InvalidateVisual();
         }
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        _polygonSuppressPressUntilRelease = false;
-        if (Tool == EditorTool.Box && _dragStart is not null && _dragCurrent is not null)
+        this.polygonSuppressPressUntilRelease = false;
+        if (this.Tool == EditorTool.Box && this.dragStart is not null && this.dragCurrent is not null)
         {
-            var a = ToNormalized(_dragStart.Value);
-            var b = ToNormalized(_dragCurrent.Value);
+            var a = this.ToNormalized(this.dragStart.Value);
+            var b = this.ToNormalized(this.dragCurrent.Value);
             var x = Math.Min(a.X, b.X);
             var y = Math.Min(a.Y, b.Y);
             var w = Math.Abs(a.X - b.X);
@@ -287,69 +305,80 @@ public class AnnotationCanvas : Control
             {
                 var ann = new Annotation
                 {
-                    ClassId = ClassId,
+                    ClassId = this.ClassId,
                     Kind = AnnotationKind.Box,
-                    Box = new NormalizedBox { X = x, Y = y, Width = w, Height = h }
+                    Box = new NormalizedBox { X = x, Y = y, Width = w, Height = h },
                 };
-                PublishNewAnnotation(ann);
+                this.PublishNewAnnotation(ann);
             }
         }
 
-        _dragStart = null;
-        _dragCurrent = null;
-        _moving = null;
-        _moveStartBox = null;
-        _moveStartPolygon = null;
-        _editTarget = null;
-        _editHandleIndex = -1;
-        _editStartBox = null;
+        this.dragStart = null;
+        this.dragCurrent = null;
+        this.moving = null;
+        this.moveStartBox = null;
+        this.moveStartPolygon = null;
+        this.editTarget = null;
+        this.editHandleIndex = -1;
+        this.editStartBox = null;
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
-        if (e.Key == Key.Enter && Tool == EditorTool.Polygon)
-            FinishPolygon();
+        if (e.Key == Key.Enter && this.Tool == EditorTool.Polygon)
+        {
+            this.FinishPolygon();
+        }
+
         if (e.Key == Key.Escape)
         {
-            _polygonDraft.Clear();
-            _polygonCursor = null;
-            _dragStart = null;
-            _dragCurrent = null;
-            InvalidateVisual();
+            this.polygonDraft.Clear();
+            this.polygonCursor = null;
+            this.dragStart = null;
+            this.dragCurrent = null;
+            this.InvalidateVisual();
         }
     }
 
     public override void Render(DrawingContext context)
     {
         base.Render(context);
-        context.FillRectangle(Brushes.Black, new Rect(Bounds.Size));
-        if (Image is null)
-            return;
-
-        _imageRect = ComputeImageRect();
-        context.DrawImage(Image, new Rect(Image.Size), _imageRect);
-
-        if (Annotations is not null)
+        context.FillRectangle(Brushes.Black, new Rect(this.Bounds.Size));
+        if (this.Image is null)
         {
-            foreach (var ann in Annotations)
-                DrawAnnotation(context, ann, ann == SelectedAnnotation);
+            return;
         }
 
-        if (Tool == EditorTool.Box && _dragStart is not null && _dragCurrent is not null)
-            DrawDraftBox(context, _dragStart.Value, _dragCurrent.Value);
+        this.imageRect = this.ComputeImageRect();
+        context.DrawImage(this.Image, new Rect(this.Image.Size), this.imageRect);
 
-        if (Tool == EditorTool.Polygon && (_polygonDraft.Count > 0 || _polygonCursor is not null))
-            DrawDraftPolygon(context);
+        if (this.Annotations is not null)
+        {
+            foreach (var ann in this.Annotations)
+            {
+                this.DrawAnnotation(context, ann, ann == this.SelectedAnnotation);
+            }
+        }
+
+        if (this.Tool == EditorTool.Box && this.dragStart is not null && this.dragCurrent is not null)
+        {
+            this.DrawDraftBox(context, this.dragStart.Value, this.dragCurrent.Value);
+        }
+
+        if (this.Tool == EditorTool.Polygon && (this.polygonDraft.Count > 0 || this.polygonCursor is not null))
+        {
+            this.DrawDraftPolygon(context);
+        }
     }
 
     private void DrawAnnotation(DrawingContext ctx, Annotation ann, bool selected)
     {
-        var color = BrushForClass(ann.ClassId);
+        var color = this.BrushForClass(ann.ClassId);
         var pen = new Pen(color, selected ? 3 : 2);
         if (ann.Kind == AnnotationKind.Box && ann.Box is not null)
         {
-            var r = ToView(ann.Box);
+            var r = this.ToView(ann.Box);
             ctx.DrawRectangle(SemiTransparentFill(color), pen, r);
         }
         else if (ann.Kind == AnnotationKind.Polygon && ann.PolygonPoints.Count >= 4)
@@ -357,24 +386,32 @@ public class AnnotationCanvas : Control
             var geo = new StreamGeometry();
             using (var gc = geo.Open())
             {
-                var first = ToViewPoint(ann.PolygonPoints[0], ann.PolygonPoints[1]);
+                var first = this.ToViewPoint(ann.PolygonPoints[0], ann.PolygonPoints[1]);
                 gc.BeginFigure(first, true);
                 for (var i = 2; i < ann.PolygonPoints.Count; i += 2)
-                    gc.LineTo(ToViewPoint(ann.PolygonPoints[i], ann.PolygonPoints[i + 1]));
+                {
+                    gc.LineTo(this.ToViewPoint(ann.PolygonPoints[i], ann.PolygonPoints[i + 1]));
+                }
+
                 gc.EndFigure(true);
             }
+
             ctx.DrawGeometry(SemiTransparentFill(color), pen, geo);
         }
 
-        if (selected && Tool == EditorTool.Select)
-            DrawSelectionHandles(ctx, ann);
+        if (selected && this.Tool == EditorTool.Select)
+        {
+            this.DrawSelectionHandles(ctx, ann);
+        }
     }
 
     private void DrawSelectionHandles(DrawingContext ctx, Annotation ann)
     {
         var outline = new Pen(Brushes.Black, 1);
-        foreach (var pt in GetHandlePoints(ann))
+        foreach (var pt in this.GetHandlePoints(ann))
+        {
             ctx.DrawEllipse(Brushes.White, outline, pt, HandleDrawRadius, HandleDrawRadius);
+        }
     }
 
     private void DrawDraftBox(DrawingContext ctx, Point a, Point b)
@@ -384,68 +421,82 @@ public class AnnotationCanvas : Control
         var w = Math.Abs(a.X - b.X);
         var h = Math.Abs(a.Y - b.Y);
         if (w < 2 || h < 2)
+        {
             return;
+        }
 
         var rect = new Rect(x, y, w, h);
         var dashedPen = new Pen(Brushes.White, 1, dashStyle: new DashStyle(new[] { 4.0, 4.0 }, 0));
         ctx.DrawRectangle(SemiTransparentFill(Brushes.White), dashedPen, rect);
 
         foreach (var corner in new[] { new Point(x, y), new Point(x + w, y), new Point(x + w, y + h), new Point(x, y + h) })
+        {
             ctx.DrawEllipse(Brushes.White, null, corner, 4, 4);
+        }
     }
 
     private void DrawDraftPolygon(DrawingContext ctx)
     {
         var pen = new Pen(Brushes.White, 2);
         var dashedPen = new Pen(Brushes.White, 1, dashStyle: new DashStyle(new[] { 4.0, 4.0 }, 0));
-        for (var i = 0; i < _polygonDraft.Count - 1; i++)
-            ctx.DrawLine(pen, _polygonDraft[i], _polygonDraft[i + 1]);
-
-        var nearFirst = _polygonCursor is { } hover &&
-                        _polygonDraft.Count >= 3 &&
-                        IsWithinCloseSnap(hover, _polygonDraft[0]);
-
-        for (var i = 0; i < _polygonDraft.Count; i++)
+        for (var i = 0; i < this.polygonDraft.Count - 1; i++)
         {
-            var pt = _polygonDraft[i];
+            ctx.DrawLine(pen, this.polygonDraft[i], this.polygonDraft[i + 1]);
+        }
+
+        var nearFirst = this.polygonCursor is { } hover &&
+                        this.polygonDraft.Count >= 3 &&
+                        IsWithinCloseSnap(hover, this.polygonDraft[0]);
+
+        for (var i = 0; i < this.polygonDraft.Count; i++)
+        {
+            var pt = this.polygonDraft[i];
             if (i == 0 && nearFirst)
             {
                 var outline = new Pen(Brushes.Black, 1);
                 ctx.DrawEllipse(CloseSnapHighlightFill, outline, pt, CloseSnapFirstHandleRadius, CloseSnapFirstHandleRadius);
             }
             else
+            {
                 ctx.DrawEllipse(Brushes.White, null, pt, 4, 4);
+            }
         }
 
-        if (_polygonCursor is not { } cursor)
+        if (this.polygonCursor is not { } cursor)
+        {
             return;
+        }
 
-        if (_polygonDraft.Count == 0)
+        if (this.polygonDraft.Count == 0)
         {
             ctx.DrawEllipse(Brushes.White, null, cursor, 4, 4);
             return;
         }
 
-        ctx.DrawLine(dashedPen, _polygonDraft[^1], cursor);
+        ctx.DrawLine(dashedPen, this.polygonDraft[^1], cursor);
 
         if (nearFirst)
-            ctx.DrawLine(dashedPen, cursor, _polygonDraft[0]);
+        {
+            ctx.DrawLine(dashedPen, cursor, this.polygonDraft[0]);
+        }
     }
 
     private static bool IsWithinCloseSnap(Point a, Point b)
     {
         var dx = a.X - b.X;
         var dy = a.Y - b.Y;
-        return Math.Sqrt(dx * dx + dy * dy) < CloseSnapRadiusPixels;
+        return Math.Sqrt((dx * dx) + (dy * dy)) < CloseSnapRadiusPixels;
     }
 
     private void ShowChangeClassMenu(Annotation ann)
     {
-        if (LabelClasses is null || LabelClasses.Count == 0)
+        if (this.LabelClasses is null || this.LabelClasses.Count == 0)
+        {
             return;
+        }
 
         var menu = new ContextMenu();
-        foreach (var cls in LabelClasses)
+        foreach (var cls in this.LabelClasses)
         {
             var classId = cls.Id;
             var item = new MenuItem
@@ -456,7 +507,9 @@ public class AnnotationCanvas : Control
             item.Click += (_, _) =>
             {
                 if (classId != ann.ClassId)
-                    AnnotationClassChanged?.Invoke(this, new AnnotationClassChangedEventArgs(ann, classId));
+                {
+                    this.AnnotationClassChanged?.Invoke(this, new AnnotationClassChangedEventArgs(ann, classId));
+                }
             };
             menu.Items.Add(item);
         }
@@ -467,47 +520,53 @@ public class AnnotationCanvas : Control
 
     private void FinishPolygonFromPointer()
     {
-        FinishPolygon();
-        _polygonSuppressPressUntilRelease = true;
+        this.FinishPolygon();
+        this.polygonSuppressPressUntilRelease = true;
     }
 
     private void FinishPolygon()
     {
-        if (_polygonDraft.Count < 3)
-            return;
-        var pts = new List<double>();
-        foreach (var p in _polygonDraft)
+        if (this.polygonDraft.Count < 3)
         {
-            var n = ToNormalized(p);
+            return;
+        }
+
+        var pts = new List<double>();
+        foreach (var p in this.polygonDraft)
+        {
+            var n = this.ToNormalized(p);
             pts.Add(n.X);
             pts.Add(n.Y);
         }
-        var ann = new Annotation { ClassId = ClassId, Kind = AnnotationKind.Polygon, PolygonPoints = pts };
-        _polygonDraft.Clear();
-        _polygonCursor = null;
-        PublishNewAnnotation(ann);
-        InvalidateVisual();
+
+        var ann = new Annotation { ClassId = this.ClassId, Kind = AnnotationKind.Polygon, PolygonPoints = pts };
+        this.polygonDraft.Clear();
+        this.polygonCursor = null;
+        this.PublishNewAnnotation(ann);
+        this.InvalidateVisual();
     }
 
     private void PublishNewAnnotation(Annotation ann)
     {
-        AnnotationCreated?.Invoke(this, ann);
-        SelectedAnnotation = ann;
-        SelectionChanged?.Invoke(this, ann);
-        ShowChangeClassMenu(ann);
+        this.AnnotationCreated?.Invoke(this, ann);
+        this.SelectedAnnotation = ann;
+        this.SelectionChanged?.Invoke(this, ann);
+        this.ShowChangeClassMenu(ann);
     }
 
     private bool TryHitHandleOnAnnotations(Point p, out Annotation? ann, out int handleIndex)
     {
         ann = null;
         handleIndex = -1;
-        if (Annotations is null)
-            return false;
-
-        for (var i = Annotations.Count - 1; i >= 0; i--)
+        if (this.Annotations is null)
         {
-            var candidate = Annotations[i];
-            if (TryHitHandle(p, candidate, out var idx))
+            return false;
+        }
+
+        for (var i = this.Annotations.Count - 1; i >= 0; i--)
+        {
+            var candidate = this.Annotations[i];
+            if (this.TryHitHandle(p, candidate, out var idx))
             {
                 ann = candidate;
                 handleIndex = idx;
@@ -521,13 +580,13 @@ public class AnnotationCanvas : Control
     private bool TryHitHandle(Point p, Annotation ann, out int handleIndex)
     {
         handleIndex = -1;
-        var handles = GetHandlePoints(ann);
+        var handles = this.GetHandlePoints(ann);
         var bestDist = double.MaxValue;
         for (var i = 0; i < handles.Count; i++)
         {
             var dx = p.X - handles[i].X;
             var dy = p.Y - handles[i].Y;
-            var dist = Math.Sqrt(dx * dx + dy * dy);
+            var dist = Math.Sqrt((dx * dx) + (dy * dy));
             if (dist < HandleHitRadius && dist < bestDist)
             {
                 bestDist = dist;
@@ -543,7 +602,7 @@ public class AnnotationCanvas : Control
         var points = new List<Point>();
         if (ann.Kind == AnnotationKind.Box && ann.Box is not null)
         {
-            var r = ToView(ann.Box);
+            var r = this.ToView(ann.Box);
             points.Add(new Point(r.X, r.Y));
             points.Add(new Point(r.Right, r.Y));
             points.Add(new Point(r.Right, r.Bottom));
@@ -552,7 +611,9 @@ public class AnnotationCanvas : Control
         else if (ann.Kind == AnnotationKind.Polygon)
         {
             for (var i = 0; i < ann.PolygonPoints.Count; i += 2)
-                points.Add(ToViewPoint(ann.PolygonPoints[i], ann.PolygonPoints[i + 1]));
+            {
+                points.Add(this.ToViewPoint(ann.PolygonPoints[i], ann.PolygonPoints[i + 1]));
+            }
         }
 
         return points;
@@ -600,40 +661,55 @@ public class AnnotationCanvas : Control
     {
         var i = vertexIndex * 2;
         if (i < 0 || i + 1 >= points.Count)
+        {
             return;
+        }
+
         points[i] = Clamp01(norm.X);
         points[i + 1] = Clamp01(norm.Y);
     }
 
     private Annotation? HitTest(Point p)
     {
-        if (Annotations is null)
-            return null;
-        for (var i = Annotations.Count - 1; i >= 0; i--)
+        if (this.Annotations is null)
         {
-            var ann = Annotations[i];
+            return null;
+        }
+
+        for (var i = this.Annotations.Count - 1; i >= 0; i--)
+        {
+            var ann = this.Annotations[i];
             if (ann.Kind == AnnotationKind.Box && ann.Box is not null)
             {
-                if (ToView(ann.Box).Contains(p))
+                if (this.ToView(ann.Box).Contains(p))
+                {
                     return ann;
+                }
             }
             else if (ann.Kind == AnnotationKind.Polygon && ann.PolygonPoints.Count >= 6
-                     && PolygonContains(p, ann.PolygonPoints))
+                     && this.PolygonContains(p, ann.PolygonPoints))
+            {
                 return ann;
+            }
         }
+
         return null;
     }
 
     private bool PolygonContains(Point p, IReadOnlyList<double> points)
     {
-        var bounds = PolygonViewBounds(points);
+        var bounds = this.PolygonViewBounds(points);
         var inflated = bounds.Inflate(4);
         if (!inflated.Contains(p))
+        {
             return false;
+        }
 
-        var geo = CreatePolygonGeometry(points);
+        var geo = this.CreatePolygonGeometry(points);
         if (geo.FillContains(p))
+        {
             return true;
+        }
 
         return geo.StrokeContains(new Pen(Brushes.Black, 6), p);
     }
@@ -646,7 +722,7 @@ public class AnnotationCanvas : Control
         var maxY = double.NegativeInfinity;
         for (var i = 0; i < points.Count; i += 2)
         {
-            var vp = ToViewPoint(points[i], points[i + 1]);
+            var vp = this.ToViewPoint(points[i], points[i + 1]);
             minX = Math.Min(minX, vp.X);
             minY = Math.Min(minY, vp.Y);
             maxX = Math.Max(maxX, vp.X);
@@ -661,17 +737,20 @@ public class AnnotationCanvas : Control
         var geo = new StreamGeometry();
         using (var gc = geo.Open())
         {
-            var first = ToViewPoint(points[0], points[1]);
+            var first = this.ToViewPoint(points[0], points[1]);
             gc.BeginFigure(first, true);
             for (var i = 2; i < points.Count; i += 2)
-                gc.LineTo(ToViewPoint(points[i], points[i + 1]));
+            {
+                gc.LineTo(this.ToViewPoint(points[i], points[i + 1]));
+            }
+
             gc.EndFigure(true);
         }
 
         return geo;
     }
 
-    private static (double dx, double dy) ClampPolygonMoveDelta(IReadOnlyList<double> start, double dx, double dy)
+    private static (double Dx, double Dy) ClampPolygonMoveDelta(IReadOnlyList<double> start, double dx, double dy)
     {
         var minX = double.PositiveInfinity;
         var minY = double.PositiveInfinity;
@@ -692,18 +771,21 @@ public class AnnotationCanvas : Control
 
     private bool TryEnsureImageRect()
     {
-        if (Image is null || Bounds.Width <= 0 || Bounds.Height <= 0)
+        if (this.Image is null || this.Bounds.Width <= 0 || this.Bounds.Height <= 0)
+        {
             return false;
-        _imageRect = ComputeImageRect();
+        }
+
+        this.imageRect = this.ComputeImageRect();
         return true;
     }
 
     private Rect ComputeImageRect()
     {
-        var imgW = Image!.Size.Width;
-        var imgH = Image.Size.Height;
-        var cw = Bounds.Width;
-        var ch = Bounds.Height;
+        var imgW = this.Image!.Size.Width;
+        var imgH = this.Image.Size.Height;
+        var cw = this.Bounds.Width;
+        var ch = this.Bounds.Height;
         var scale = Math.Min(cw / imgW, ch / imgH);
         var w = imgW * scale;
         var h = imgH * scale;
@@ -714,24 +796,24 @@ public class AnnotationCanvas : Control
 
     private Point ToNormalized(Point p)
     {
-        var x = (p.X - _imageRect.X) / _imageRect.Width;
-        var y = (p.Y - _imageRect.Y) / _imageRect.Height;
+        var x = (p.X - this.imageRect.X) / this.imageRect.Width;
+        var y = (p.Y - this.imageRect.Y) / this.imageRect.Height;
         return new Point(Clamp01(x), Clamp01(y));
     }
 
     private Point ToViewPoint(double nx, double ny)
-        => new(_imageRect.X + nx * _imageRect.Width, _imageRect.Y + ny * _imageRect.Height);
+        => new(this.imageRect.X + (nx * this.imageRect.Width), this.imageRect.Y + (ny * this.imageRect.Height));
 
     private Rect ToView(NormalizedBox box)
         => new(
-            _imageRect.X + box.X * _imageRect.Width,
-            _imageRect.Y + box.Y * _imageRect.Height,
-            box.Width * _imageRect.Width,
-            box.Height * _imageRect.Height);
+            this.imageRect.X + (box.X * this.imageRect.Width),
+            this.imageRect.Y + (box.Y * this.imageRect.Height),
+            box.Width * this.imageRect.Width,
+            box.Height * this.imageRect.Height);
 
     private IBrush BrushForClass(int classId)
     {
-        var hex = LabelClasses?.FirstOrDefault(c => c.Id == classId)?.ColorArgb ?? "#FF4FC3F7";
+        var hex = this.LabelClasses?.FirstOrDefault(c => c.Id == classId)?.ColorArgb ?? "#FF4FC3F7";
         return new SolidColorBrush(Color.Parse(hex));
     }
 
@@ -740,7 +822,10 @@ public class AnnotationCanvas : Control
     private static SolidColorBrush SemiTransparentFill(IBrush brush, byte alpha = 64)
     {
         if (brush is SolidColorBrush solid)
+        {
             return new SolidColorBrush(Color.FromArgb(alpha, solid.Color.R, solid.Color.G, solid.Color.B));
+        }
+
         return new SolidColorBrush(Color.FromArgb(alpha, 255, 255, 255));
     }
 }

@@ -1,8 +1,14 @@
+// ---------------------------------------------------------------------------
+// Project: Annotator.NET
+// Copyright (c) beeengine
+// Author: Yaroslav Kravets <beeengine1983@gmail.com>
+// ---------------------------------------------------------------------------
+
 namespace Annotator.NET.ViewModels;
 
 public enum EditorTool
 {
     Select,
     Box,
-    Polygon
+    Polygon,
 }

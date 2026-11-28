@@ -1,7 +1,13 @@
-using Annotator.NET.Models;
-using YamlDotNet.RepresentationModel;
+// ---------------------------------------------------------------------------
+// Project: Annotator.NET
+// Copyright (c) beeengine
+// Author: Yaroslav Kravets <beeengine1983@gmail.com>
+// ---------------------------------------------------------------------------
 
 namespace Annotator.NET.Services;
+
+using Annotator.NET.Models;
+using YamlDotNet.RepresentationModel;
 
 public static class YoloImporter
 {
@@ -14,7 +20,9 @@ public static class YoloImporter
         var yaml = new YamlStream();
         yaml.Load(reader);
         if (yaml.Documents.Count == 0)
+        {
             return new AnnotationProject();
+        }
 
         var root = (YamlMappingNode)yaml.Documents[0].RootNode;
         var pathNode = GetScalar(root, "path");
@@ -32,7 +40,9 @@ public static class YoloImporter
 
         ImportSplit(project, datasetRoot, trainSpec, DatasetSplit.Train);
         if (valSpec is not null)
+        {
             ImportSplit(project, datasetRoot, valSpec, DatasetSplit.Val);
+        }
 
         return project;
     }
@@ -40,13 +50,17 @@ public static class YoloImporter
     private static void ImportSplit(AnnotationProject project, string datasetRoot, YamlNode? spec, DatasetSplit split)
     {
         if (spec is null)
+        {
             return;
+        }
 
         foreach (var imagePath in ResolveImagePaths(datasetRoot, spec))
         {
             var full = Path.GetFullPath(imagePath);
             if (project.Images.Any(i => string.Equals(i.AbsolutePath, full, StringComparison.OrdinalIgnoreCase)))
+            {
                 continue;
+            }
 
             var item = new ImageItem { AbsolutePath = full, Split = split };
             var labelPath = LabelPathForImage(datasetRoot, full);
@@ -55,9 +69,14 @@ public static class YoloImporter
                 foreach (var line in File.ReadAllLines(labelPath))
                 {
                     if (string.IsNullOrWhiteSpace(line))
+                    {
                         continue;
+                    }
+
                     if (YoloFormat.TryParseLine(line.Trim(), out _, out var ann))
+                    {
                         item.Annotations.Add(ann);
+                    }
                 }
             }
 
@@ -69,7 +88,9 @@ public static class YoloImporter
     {
         var result = new List<LabelClass>();
         if (!root.Children.TryGetValue(new YamlScalarNode("names"), out var namesNode))
+        {
             return result;
+        }
 
         if (namesNode is YamlSequenceNode seq)
         {
@@ -78,6 +99,7 @@ public static class YoloImporter
                 var name = ((YamlScalarNode)seq.Children[i]).Value ?? $"class{i}";
                 result.Add(new LabelClass { Id = i, Name = name, ColorArgb = DefaultColor(i) });
             }
+
             return result;
         }
 
@@ -109,14 +131,20 @@ public static class YoloImporter
                     foreach (var line in File.ReadAllLines(listFile))
                     {
                         if (string.IsNullOrWhiteSpace(line))
+                        {
                             continue;
+                        }
+
                         var p = Path.IsPathRooted(line.Trim())
                             ? line.Trim()
                             : Path.Combine(datasetRoot, line.Trim());
                         if (File.Exists(p))
+                        {
                             yield return p;
+                        }
                     }
                 }
+
                 yield break;
             }
 
@@ -124,8 +152,11 @@ public static class YoloImporter
             if (Directory.Exists(dir))
             {
                 foreach (var file in ImageFileScanner.FromFolder(dir))
+                {
                     yield return file;
+                }
             }
+
             yield break;
         }
 
@@ -134,7 +165,9 @@ public static class YoloImporter
             foreach (var child in list.Children)
             {
                 foreach (var p in ResolveImagePaths(datasetRoot, child))
+                {
                     yield return p;
+                }
             }
         }
     }
@@ -145,7 +178,9 @@ public static class YoloImporter
         var parts = rel.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).ToList();
         var imagesIdx = parts.FindIndex(p => p.Equals("images", StringComparison.OrdinalIgnoreCase));
         if (imagesIdx >= 0)
+        {
             parts[imagesIdx] = "labels";
+        }
 
         var labelRel = Path.Combine(parts.ToArray());
         var labelDir = Path.GetDirectoryName(labelRel) ?? "labels";
@@ -169,7 +204,7 @@ public static class YoloImporter
     {
         var colors = new[]
         {
-            "#FF4FC3F7", "#FFFFB74D", "#FF81C784", "#FFE57373", "#FFBA68C8", "#FF9575CD"
+            "#FF4FC3F7", "#FFFFB74D", "#FF81C784", "#FFE57373", "#FFBA68C8", "#FF9575CD",
         };
         return colors[id % colors.Length];
     }

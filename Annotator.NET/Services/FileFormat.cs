@@ -1,3 +1,9 @@
+// ---------------------------------------------------------------------------
+// Project: Annotator.NET
+// Copyright (c) beeengine
+// Author: Yaroslav Kravets <beeengine1983@gmail.com>
+// ---------------------------------------------------------------------------
+
 namespace Annotator.NET.Services;
 
 public static class FileFormat
@@ -19,10 +25,16 @@ public static class FileFormat
     public static string SuggestedBaseName(string? lastPath, string untitledBase, string extension)
     {
         if (string.IsNullOrWhiteSpace(lastPath))
+        {
             return untitledBase;
+        }
+
         var name = Path.GetFileName(lastPath);
         if (name.EndsWith(extension, StringComparison.OrdinalIgnoreCase))
+        {
             return name[..^extension.Length];
+        }
+
         return Path.GetFileNameWithoutExtension(name);
     }
 }

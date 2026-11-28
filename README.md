@@ -29,6 +29,10 @@ dotnet build
 dotnet run --project Annotator.NET
 ```
 
+## CI and AI guidelines
+
+On every **push**, GitHub Actions runs `scripts/validate-rules.sh`, then `dotnet build` / `dotnet test` (Release, warnings as errors). See [AGENTS.md](AGENTS.md) and `.cursor/rules/` for assistant conventions.
+
 ## Tests
 
 ```bash

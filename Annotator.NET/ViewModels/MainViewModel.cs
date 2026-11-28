@@ -1,3 +1,11 @@
+// ---------------------------------------------------------------------------
+// Project: Annotator.NET
+// Copyright (c) beeengine
+// Author: Yaroslav Kravets <beeengine1983@gmail.com>
+// ---------------------------------------------------------------------------
+
+namespace Annotator.NET.ViewModels;
+
 using System.Collections.ObjectModel;
 using Annotator.NET.Models;
 using Annotator.NET.Services;
@@ -5,34 +13,44 @@ using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
-namespace Annotator.NET.ViewModels;
-
 public partial class MainViewModel : ObservableObject
 {
-    private IFileDialogService? _dialogs;
-    private IUserInteractionService? _ui;
+    private IFileDialogService? dialogs;
+    private IUserInteractionService? ui;
 
     public AnnotationProject Project { get; } = new();
 
     public ObservableCollection<ImageRowViewModel> ImageRows { get; } = new();
+
     public ObservableCollection<LabelClass> Classes { get; } = new();
+
     public ObservableCollection<Annotation> CurrentAnnotations { get; } = new();
 
-    [ObservableProperty] private ImageRowViewModel? _selectedRow;
-    [ObservableProperty] private Bitmap? _currentBitmap;
-    [ObservableProperty] private int _selectedClassId;
-    [ObservableProperty] private LabelClass? _selectedClassItem;
-    [ObservableProperty] private string _editClassName = string.Empty;
-    [ObservableProperty] private EditorTool _currentTool = EditorTool.Box;
-    [ObservableProperty] private Annotation? _selectedAnnotation;
-    [ObservableProperty] private string _statusText = "Ready";
-    [ObservableProperty] private string? _projectFilePath;
-    [ObservableProperty] private string? _classesFilePath;
+    [ObservableProperty]
+    private ImageRowViewModel? selectedRow;
+    [ObservableProperty]
+    private Bitmap? currentBitmap;
+    [ObservableProperty]
+    private int selectedClassId;
+    [ObservableProperty]
+    private LabelClass? selectedClassItem;
+    [ObservableProperty]
+    private string editClassName = string.Empty;
+    [ObservableProperty]
+    private EditorTool currentTool = EditorTool.Box;
+    [ObservableProperty]
+    private Annotation? selectedAnnotation;
+    [ObservableProperty]
+    private string statusText = "Ready";
+    [ObservableProperty]
+    private string? projectFilePath;
+    [ObservableProperty]
+    private string? classesFilePath;
 
     public void AttachServices(IFileDialogService dialogs, IUserInteractionService ui)
     {
-        _dialogs = dialogs;
-        _ui = ui;
+        this.dialogs = dialogs;
+        this.ui = ui;
     }
 
     partial void OnSelectedRowChanged(ImageRowViewModel? value)
@@ -57,393 +75,537 @@ public partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void ShowManual() => ShowManualRequested?.Invoke(this, EventArgs.Empty);
+    private void ShowManual() => this.ShowManualRequested?.Invoke(this, EventArgs.Empty);
 
     public event EventHandler? ShowManualRequested;
 
     [RelayCommand]
     private async Task OpenFilesAsync()
     {
-        if (_dialogs is null) return;
-        AddImages(ImageFileScanner.FromFiles(await _dialogs.PickImageFilesAsync()));
+        if (this.dialogs is null)
+        {
+            return;
+        }
+
+        this.AddImages(ImageFileScanner.FromFiles(await this.dialogs.PickImageFilesAsync()));
     }
 
     [RelayCommand]
     private async Task OpenFolderAsync()
     {
-        if (_dialogs is null) return;
-        var folder = await _dialogs.PickFolderAsync();
+        if (this.dialogs is null)
+        {
+            return;
+        }
+
+        var folder = await this.dialogs.PickFolderAsync();
         if (folder is not null)
-            AddImages(ImageFileScanner.FromFolder(folder));
+        {
+            this.AddImages(ImageFileScanner.FromFolder(folder));
+        }
     }
 
     [RelayCommand]
     private async Task SaveProjectAsync()
     {
-        if (_dialogs is null) return;
-        Project.Classes = Classes.ToList();
-        if (!string.IsNullOrWhiteSpace(ProjectFilePath))
+        if (this.dialogs is null)
         {
-            ProjectStore.Save(Project, ProjectFilePath);
-            StatusText = $"Saved {ProjectFilePath}";
             return;
         }
 
-        var baseName = FileFormat.SuggestedBaseName(ProjectFilePath, "untitled", FileFormat.ProjectExtension);
-        var path = await _dialogs.SaveProjectPathAsync(baseName, ProjectFilePath);
-        if (path is null) return;
-        ProjectStore.Save(Project, path);
-        ProjectFilePath = path;
-        StatusText = $"Saved {path}";
+        this.Project.Classes = this.Classes.ToList();
+        if (!string.IsNullOrWhiteSpace(this.ProjectFilePath))
+        {
+            ProjectStore.Save(this.Project, this.ProjectFilePath);
+            this.StatusText = $"Saved {this.ProjectFilePath}";
+            return;
+        }
+
+        var baseName = FileFormat.SuggestedBaseName(this.ProjectFilePath, "untitled", FileFormat.ProjectExtension);
+        var path = await this.dialogs.SaveProjectPathAsync(baseName, this.ProjectFilePath);
+        if (path is null)
+        {
+            return;
+        }
+
+        ProjectStore.Save(this.Project, path);
+        this.ProjectFilePath = path;
+        this.StatusText = $"Saved {path}";
     }
 
     [RelayCommand]
     private async Task LoadProjectAsync()
     {
-        if (_dialogs is null || _ui is null) return;
-        var path = await _dialogs.LoadProjectPathAsync(ProjectFilePath);
-        if (path is null) return;
+        if (this.dialogs is null || this.ui is null)
+        {
+            return;
+        }
+
+        var path = await this.dialogs.LoadProjectPathAsync(this.ProjectFilePath);
+        if (path is null)
+        {
+            return;
+        }
+
         try
         {
             var (loaded, validation) = ProjectStore.Load(path);
-            ApplyProject(loaded);
-            ProjectFilePath = path;
+            this.ApplyProject(loaded);
+            this.ProjectFilePath = path;
             var msg = validation.Warnings.Count > 0
                 ? $"Loaded with {validation.Warnings.Count} warning(s)."
                 : $"Loaded {path}";
-            StatusText = msg;
+            this.StatusText = msg;
             if (validation.Warnings.Count > 0)
-                await _ui.ShowValidationAsync("Load project — warnings", validation);
+            {
+                await this.ui.ShowValidationAsync("Load project — warnings", validation);
+            }
         }
         catch (ProjectValidationException ex)
         {
-            await _ui.ShowValidationAsync("Could not load project", ex.Result);
+            await this.ui.ShowValidationAsync("Could not load project", ex.Result);
         }
     }
 
     [RelayCommand]
     private async Task SaveClassesAsync()
     {
-        if (_dialogs is null) return;
-        Project.Classes = Classes.ToList();
-        var baseName = FileFormat.SuggestedBaseName(ClassesFilePath, "untitled", FileFormat.ClassesExtension);
-        var path = await _dialogs.SaveClassesPathAsync(baseName);
-        if (path is null) return;
-        ClassStore.Save(Classes, path);
-        ClassesFilePath = path;
-        StatusText = $"Saved classes to {path}";
+        if (this.dialogs is null)
+        {
+            return;
+        }
+
+        this.Project.Classes = this.Classes.ToList();
+        var baseName = FileFormat.SuggestedBaseName(this.ClassesFilePath, "untitled", FileFormat.ClassesExtension);
+        var path = await this.dialogs.SaveClassesPathAsync(baseName);
+        if (path is null)
+        {
+            return;
+        }
+
+        ClassStore.Save(this.Classes, path);
+        this.ClassesFilePath = path;
+        this.StatusText = $"Saved classes to {path}";
     }
 
     [RelayCommand]
     private async Task LoadClassesAsync()
     {
-        if (_dialogs is null || _ui is null) return;
-        var path = await _dialogs.LoadClassesPathAsync();
-        if (path is null) return;
+        if (this.dialogs is null || this.ui is null)
+        {
+            return;
+        }
+
+        var path = await this.dialogs.LoadClassesPathAsync();
+        if (path is null)
+        {
+            return;
+        }
+
         try
         {
             var (file, validation) = ClassStore.Load(path);
-            var replace = await _ui.ConfirmAsync(
+            var replace = await this.ui.ConfirmAsync(
                 "Load classes",
                 "Replace all existing classes? (Yes = replace, No = merge by id)");
             if (replace)
             {
-                if (!CanReplaceClasses(file.Classes))
+                if (!this.CanReplaceClasses(file.Classes))
                 {
                     var vr = new ValidationResult();
                     vr.AddError("Cannot replace: some annotations use class ids that are not in this file.");
-                    await _ui.ShowValidationAsync("Load classes", vr);
+                    await this.ui.ShowValidationAsync("Load classes", vr);
                     return;
                 }
-                ReplaceClasses(file.Classes);
+
+                this.ReplaceClasses(file.Classes);
             }
             else
-                MergeClasses(file.Classes);
-            ClassesFilePath = path;
-            StatusText = $"Loaded classes from {path}";
+            {
+                this.MergeClasses(file.Classes);
+            }
+
+            this.ClassesFilePath = path;
+            this.StatusText = $"Loaded classes from {path}";
             if (validation.Warnings.Count > 0)
-                await _ui.ShowValidationAsync("Load classes — warnings", validation);
+            {
+                await this.ui.ShowValidationAsync("Load classes — warnings", validation);
+            }
         }
         catch (ProjectValidationException ex)
         {
-            await _ui.ShowValidationAsync("Could not load classes", ex.Result);
+            await this.ui.ShowValidationAsync("Could not load classes", ex.Result);
         }
     }
 
     [RelayCommand]
     private void ApplyClassRename()
     {
-        if (SelectedClassItem is null || string.IsNullOrWhiteSpace(EditClassName)) return;
-        SelectedClassItem.Name = EditClassName.Trim();
-        var idx = Classes.IndexOf(SelectedClassItem);
+        if (this.SelectedClassItem is null || string.IsNullOrWhiteSpace(this.EditClassName))
+        {
+            return;
+        }
+
+        this.SelectedClassItem.Name = this.EditClassName.Trim();
+        var idx = this.Classes.IndexOf(this.SelectedClassItem);
         if (idx >= 0)
-            Classes[idx] = SelectedClassItem;
-        Project.Classes = Classes.ToList();
+        {
+            this.Classes[idx] = this.SelectedClassItem;
+        }
+
+        this.Project.Classes = this.Classes.ToList();
     }
 
     [RelayCommand]
     private async Task DeleteSelectedClassAsync()
     {
-        if (SelectedClassItem is null || _ui is null) return;
-        var id = SelectedClassItem.Id;
-        if (Project.Images.SelectMany(i => i.Annotations).Any(a => a.ClassId == id))
+        if (this.SelectedClassItem is null || this.ui is null)
+        {
+            return;
+        }
+
+        var id = this.SelectedClassItem.Id;
+        if (this.Project.Images.SelectMany(i => i.Annotations).Any(a => a.ClassId == id))
         {
             var vr = new ValidationResult();
             vr.AddError("Cannot delete: annotations still use this class.");
-            await _ui.ShowValidationAsync("Delete class", vr);
+            await this.ui.ShowValidationAsync("Delete class", vr);
             return;
         }
-        var ok = await _ui.ConfirmAsync(
+
+        var ok = await this.ui.ConfirmAsync(
             "Delete class",
-            $"Delete class \"{SelectedClassItem.Name}\"?");
+            $"Delete class \"{this.SelectedClassItem.Name}\"?");
         if (!ok)
+        {
             return;
-        Classes.Remove(SelectedClassItem);
-        Project.Classes = Classes.ToList();
-        EnsureDefaultClass();
+        }
+
+        this.Classes.Remove(this.SelectedClassItem);
+        this.Project.Classes = this.Classes.ToList();
+        this.EnsureDefaultClass();
     }
 
     [RelayCommand]
     private async Task ExportYoloAsync()
     {
-        if (_dialogs is null) return;
-        var folder = await _dialogs.PickExportFolderAsync();
-        if (folder is null) return;
-        Project.Classes = Classes.ToList();
-        YoloExporter.Export(Project, folder);
-        StatusText = $"Exported YOLO dataset to {folder}";
+        if (this.dialogs is null)
+        {
+            return;
+        }
+
+        var folder = await this.dialogs.PickExportFolderAsync();
+        if (folder is null)
+        {
+            return;
+        }
+
+        this.Project.Classes = this.Classes.ToList();
+        YoloExporter.Export(this.Project, folder);
+        this.StatusText = $"Exported YOLO dataset to {folder}";
     }
 
     [RelayCommand]
     private async Task ImportYoloAsync()
     {
-        if (_dialogs is null) return;
-        var yaml = await _dialogs.PickDataYamlAsync();
-        if (yaml is null) return;
+        if (this.dialogs is null)
+        {
+            return;
+        }
+
+        var yaml = await this.dialogs.PickDataYamlAsync();
+        if (yaml is null)
+        {
+            return;
+        }
+
         var imported = YoloImporter.ImportFromDataYaml(yaml);
-        ApplyProject(imported);
-        ProjectFilePath = null;
-        StatusText = $"Imported {Project.Images.Count} images from {yaml}";
+        this.ApplyProject(imported);
+        this.ProjectFilePath = null;
+        this.StatusText = $"Imported {this.Project.Images.Count} images from {yaml}";
     }
 
     [RelayCommand]
     private void AddClass()
     {
-        var nextId = Classes.Count == 0 ? 0 : Classes.Max(c => c.Id) + 1;
+        var nextId = this.Classes.Count == 0 ? 0 : this.Classes.Max(c => c.Id) + 1;
         var cls = new LabelClass { Id = nextId, Name = $"class{nextId}", ColorArgb = DefaultColors[nextId % DefaultColors.Length] };
-        Classes.Add(cls);
-        Project.Classes = Classes.ToList();
-        SelectedClassId = cls.Id;
-        SelectedClassItem = cls;
+        this.Classes.Add(cls);
+        this.Project.Classes = this.Classes.ToList();
+        this.SelectedClassId = cls.Id;
+        this.SelectedClassItem = cls;
     }
 
     [RelayCommand]
     private void PreviousImage()
     {
-        if (ImageRows.Count == 0) return;
-        var idx = SelectedRow is null ? 0 : ImageRows.IndexOf(SelectedRow);
-        SelectedRow = ImageRows[(idx - 1 + ImageRows.Count) % ImageRows.Count];
+        if (this.ImageRows.Count == 0)
+        {
+            return;
+        }
+
+        var idx = this.SelectedRow is null ? 0 : this.ImageRows.IndexOf(this.SelectedRow);
+        this.SelectedRow = this.ImageRows[(idx - 1 + this.ImageRows.Count) % this.ImageRows.Count];
     }
 
     [RelayCommand]
     private void NextImage()
     {
-        if (ImageRows.Count == 0) return;
-        var idx = SelectedRow is null ? 0 : ImageRows.IndexOf(SelectedRow);
-        SelectedRow = ImageRows[(idx + 1) % ImageRows.Count];
+        if (this.ImageRows.Count == 0)
+        {
+            return;
+        }
+
+        var idx = this.SelectedRow is null ? 0 : this.ImageRows.IndexOf(this.SelectedRow);
+        this.SelectedRow = this.ImageRows[(idx + 1) % this.ImageRows.Count];
     }
 
     [RelayCommand]
     private void SetSplitTrain()
     {
-        if (SelectedRow is null) return;
-        SelectedRow.Item.Split = DatasetSplit.Train;
-        RefreshImageRow(SelectedRow);
+        if (this.SelectedRow is null)
+        {
+            return;
+        }
+
+        this.SelectedRow.Item.Split = DatasetSplit.Train;
+        this.RefreshImageRow(this.SelectedRow);
     }
 
     [RelayCommand]
     private void SetSplitVal()
     {
-        if (SelectedRow is null) return;
-        SelectedRow.Item.Split = DatasetSplit.Val;
-        RefreshImageRow(SelectedRow);
+        if (this.SelectedRow is null)
+        {
+            return;
+        }
+
+        this.SelectedRow.Item.Split = DatasetSplit.Val;
+        this.RefreshImageRow(this.SelectedRow);
     }
 
     [RelayCommand]
     private async Task DeleteSelectedAnnotationAsync()
     {
-        if (_ui is null)
-            return;
-        if (SelectedRow is null || SelectedAnnotation is null)
+        if (this.ui is null)
         {
-            var vr = new ValidationResult();
-            vr.AddError("Select an annotation to delete.");
-            await _ui.ShowValidationAsync("Delete annotation", vr);
             return;
         }
 
-        var ok = await _ui.ConfirmAsync(
+        if (this.SelectedRow is null || this.SelectedAnnotation is null)
+        {
+            var vr = new ValidationResult();
+            vr.AddError("Select an annotation to delete.");
+            await this.ui.ShowValidationAsync("Delete annotation", vr);
+            return;
+        }
+
+        var ok = await this.ui.ConfirmAsync(
             "Delete annotation",
             "Remove this annotation from the current image?");
         if (!ok)
+        {
             return;
+        }
 
-        SelectedRow.Item.Annotations.Remove(SelectedAnnotation);
-        SelectedAnnotation = null;
-        RefreshCurrentAnnotations();
-        RefreshImageRow(SelectedRow);
+        this.SelectedRow.Item.Annotations.Remove(this.SelectedAnnotation);
+        this.SelectedAnnotation = null;
+        this.RefreshCurrentAnnotations();
+        this.RefreshImageRow(this.SelectedRow);
     }
 
     public void CommitAnnotation(Annotation annotation)
     {
-        if (SelectedRow is null) return;
-        annotation.ClassId = SelectedClassId;
-        SelectedRow.Item.Annotations.Add(annotation);
-        RefreshCurrentAnnotations();
-        RefreshImageRow(SelectedRow);
+        if (this.SelectedRow is null)
+        {
+            return;
+        }
+
+        annotation.ClassId = this.SelectedClassId;
+        this.SelectedRow.Item.Annotations.Add(annotation);
+        this.RefreshCurrentAnnotations();
+        this.RefreshImageRow(this.SelectedRow);
     }
 
-    public void SelectAnnotation(Annotation? annotation) => SelectedAnnotation = annotation;
+    public void SelectAnnotation(Annotation? annotation) => this.SelectedAnnotation = annotation;
 
     public void ChangeAnnotationClass(Annotation annotation, int classId)
     {
-        if (SelectedRow is null)
+        if (this.SelectedRow is null)
+        {
             return;
-        if (!Classes.Any(c => c.Id == classId))
+        }
+
+        if (!this.Classes.Any(c => c.Id == classId))
+        {
             return;
+        }
 
         annotation.ClassId = classId;
-        SelectedClassId = classId;
-        SelectedClassItem = Classes.FirstOrDefault(c => c.Id == classId);
-        SelectedAnnotation = annotation;
-        RefreshImageRow(SelectedRow);
+        this.SelectedClassId = classId;
+        this.SelectedClassItem = this.Classes.FirstOrDefault(c => c.Id == classId);
+        this.SelectedAnnotation = annotation;
+        this.RefreshImageRow(this.SelectedRow);
     }
 
     private void ApplyProject(AnnotationProject loaded)
     {
-        Project.Classes.Clear();
-        Project.Classes.AddRange(loaded.Classes);
-        Project.Images.Clear();
-        Project.Images.AddRange(loaded.Images);
-        SyncCollections();
+        this.Project.Classes.Clear();
+        this.Project.Classes.AddRange(loaded.Classes);
+        this.Project.Images.Clear();
+        this.Project.Images.AddRange(loaded.Images);
+        this.SyncCollections();
     }
 
     private void MergeClasses(IEnumerable<LabelClass> incoming)
     {
         foreach (var c in incoming)
         {
-            var existing = Classes.FirstOrDefault(x => x.Id == c.Id);
+            var existing = this.Classes.FirstOrDefault(x => x.Id == c.Id);
             if (existing is not null)
             {
                 existing.Name = c.Name;
                 existing.ColorArgb = c.ColorArgb;
             }
             else
-                Classes.Add(c);
+            {
+                this.Classes.Add(c);
+            }
         }
-        Project.Classes = Classes.ToList();
-        SelectedClassItem = Classes.FirstOrDefault(c => c.Id == SelectedClassId);
+
+        this.Project.Classes = this.Classes.ToList();
+        this.SelectedClassItem = this.Classes.FirstOrDefault(c => c.Id == this.SelectedClassId);
     }
 
     private void ReplaceClasses(IEnumerable<LabelClass> incoming)
     {
-        Classes.Clear();
+        this.Classes.Clear();
         foreach (var c in incoming.OrderBy(c => c.Id))
-            Classes.Add(c);
-        Project.Classes = Classes.ToList();
-        EnsureDefaultClass();
-    }
+        {
+            this.Classes.Add(c);
+        }
 
+        this.Project.Classes = this.Classes.ToList();
+        this.EnsureDefaultClass();
+    }
 
     private bool CanReplaceClasses(List<LabelClass> incoming)
     {
         var ids = incoming.Select(c => c.Id).ToHashSet();
-        return Project.Images.SelectMany(i => i.Annotations).All(a => ids.Contains(a.ClassId));
+        return this.Project.Images.SelectMany(i => i.Annotations).All(a => ids.Contains(a.ClassId));
     }
 
     private void AddImages(IEnumerable<string> paths)
     {
-        EnsureDefaultClass();
+        this.EnsureDefaultClass();
         var added = 0;
         foreach (var path in paths)
         {
-            if (Project.Images.Any(i => string.Equals(i.AbsolutePath, path, StringComparison.OrdinalIgnoreCase)))
+            if (this.Project.Images.Any(i => string.Equals(i.AbsolutePath, path, StringComparison.OrdinalIgnoreCase)))
+            {
                 continue;
+            }
+
             var item = new ImageItem { AbsolutePath = path };
-            Project.Images.Add(item);
-            ImageRows.Add(new ImageRowViewModel(item));
+            this.Project.Images.Add(item);
+            this.ImageRows.Add(new ImageRowViewModel(item));
             added++;
         }
-        if (added > 0 && SelectedRow is null && ImageRows.Count > 0)
-            SelectedRow = ImageRows[0];
-        StatusText = added > 0 ? $"Added {added} images" : "No new images";
-        UpdateStatus();
+
+        if (added > 0 && this.SelectedRow is null && this.ImageRows.Count > 0)
+        {
+            this.SelectedRow = this.ImageRows[0];
+        }
+
+        this.StatusText = added > 0 ? $"Added {added} images" : "No new images";
+        this.UpdateStatus();
     }
 
     private void SyncCollections()
     {
-        Classes.Clear();
-        foreach (var c in Project.Classes.OrderBy(c => c.Id))
-            Classes.Add(c);
-        ImageRows.Clear();
-        foreach (var img in Project.Images)
-            ImageRows.Add(new ImageRowViewModel(img));
-        SelectedRow = ImageRows.Count > 0 ? ImageRows[0] : null;
-        EnsureDefaultClass();
-        SelectedClassItem = Classes.FirstOrDefault(c => c.Id == SelectedClassId);
-        EditClassName = SelectedClassItem?.Name ?? string.Empty;
-        UpdateStatus();
+        this.Classes.Clear();
+        foreach (var c in this.Project.Classes.OrderBy(c => c.Id))
+        {
+            this.Classes.Add(c);
+        }
+
+        this.ImageRows.Clear();
+        foreach (var img in this.Project.Images)
+        {
+            this.ImageRows.Add(new ImageRowViewModel(img));
+        }
+
+        this.SelectedRow = this.ImageRows.Count > 0 ? this.ImageRows[0] : null;
+        this.EnsureDefaultClass();
+        this.SelectedClassItem = this.Classes.FirstOrDefault(c => c.Id == this.SelectedClassId);
+        this.EditClassName = this.SelectedClassItem?.Name ?? string.Empty;
+        this.UpdateStatus();
     }
 
     private void LoadCurrentImage()
     {
-        CurrentBitmap?.Dispose();
-        CurrentBitmap = null;
-        if (SelectedRow is null || !File.Exists(SelectedRow.Item.AbsolutePath))
+        this.CurrentBitmap?.Dispose();
+        this.CurrentBitmap = null;
+        if (this.SelectedRow is null || !File.Exists(this.SelectedRow.Item.AbsolutePath))
+        {
             return;
-        using var stream = File.OpenRead(SelectedRow.Item.AbsolutePath);
-        CurrentBitmap = new Bitmap(stream);
+        }
+
+        using var stream = File.OpenRead(this.SelectedRow.Item.AbsolutePath);
+        this.CurrentBitmap = new Bitmap(stream);
     }
 
     private void RefreshCurrentAnnotations()
     {
-        CurrentAnnotations.Clear();
-        if (SelectedRow is null) return;
-        foreach (var a in SelectedRow.Item.Annotations)
-            CurrentAnnotations.Add(a);
+        this.CurrentAnnotations.Clear();
+        if (this.SelectedRow is null)
+        {
+            return;
+        }
+
+        foreach (var a in this.SelectedRow.Item.Annotations)
+        {
+            this.CurrentAnnotations.Add(a);
+        }
     }
 
     private void RefreshImageRow(ImageRowViewModel row)
     {
-        var idx = ImageRows.IndexOf(row);
+        var idx = this.ImageRows.IndexOf(row);
         if (idx >= 0)
         {
-            ImageRows[idx] = new ImageRowViewModel(row.Item);
-            SelectedRow = ImageRows[idx];
+            this.ImageRows[idx] = new ImageRowViewModel(row.Item);
+            this.SelectedRow = this.ImageRows[idx];
         }
     }
 
     private void UpdateStatus()
     {
-        if (ImageRows.Count == 0)
+        if (this.ImageRows.Count == 0)
         {
-            StatusText = "No images loaded";
+            this.StatusText = "No images loaded";
             return;
         }
-        var idx = SelectedRow is null ? 0 : ImageRows.IndexOf(SelectedRow) + 1;
-        StatusText = $"{idx} / {ImageRows.Count}";
+
+        var idx = this.SelectedRow is null ? 0 : this.ImageRows.IndexOf(this.SelectedRow) + 1;
+        this.StatusText = $"{idx} / {this.ImageRows.Count}";
     }
 
     private void EnsureDefaultClass()
     {
-        if (Classes.Count == 0)
-            AddClass();
-        if (!Classes.Any(c => c.Id == SelectedClassId))
-            SelectedClassId = Classes[0].Id;
+        if (this.Classes.Count == 0)
+        {
+            this.AddClass();
+        }
+
+        if (!this.Classes.Any(c => c.Id == this.SelectedClassId))
+        {
+            this.SelectedClassId = this.Classes[0].Id;
+        }
     }
 
     private static readonly string[] DefaultColors =
     {
-        "#FF4FC3F7", "#FFFFB74D", "#FF81C784", "#FFE57373", "#FFBA68C8", "#FF9575CD"
+        "#FF4FC3F7", "#FFFFB74D", "#FF81C784", "#FFE57373", "#FFBA68C8", "#FF9575CD",
     };
 }

@@ -1,6 +1,12 @@
-using Annotator.NET.Models;
+// ---------------------------------------------------------------------------
+// Project: Annotator.NET
+// Copyright (c) beeengine
+// Author: Yaroslav Kravets <beeengine1983@gmail.com>
+// ---------------------------------------------------------------------------
 
 namespace Annotator.NET.Services;
+
+using Annotator.NET.Models;
 
 public static class ProjectValidator
 {
@@ -8,7 +14,9 @@ public static class ProjectValidator
     {
         var result = new ValidationResult();
         if (project.Version != FileFormat.SupportedVersion)
+        {
             result.AddError($"Unsupported project version {project.Version}.");
+        }
 
         if (project.Classes is null)
         {
@@ -20,11 +28,19 @@ public static class ProjectValidator
         foreach (var c in project.Classes)
         {
             if (string.IsNullOrWhiteSpace(c.Name))
+            {
                 result.AddError($"Class id {c.Id} has an empty name.");
+            }
+
             if (!classIds.Add(c.Id))
+            {
                 result.AddError($"Duplicate class id {c.Id}.");
+            }
+
             if (!IsColorArgb(c.ColorArgb))
+            {
                 result.AddError($"Class id {c.Id} has invalid colorArgb.");
+            }
         }
 
         if (project.Images is null)
@@ -42,8 +58,12 @@ public static class ProjectValidator
                 result.AddError($"{label}: empty absolutePath.");
                 continue;
             }
+
             if (!File.Exists(img.AbsolutePath))
+            {
                 result.AddWarning($"{label}: file not found on disk.");
+            }
+
             ValidateAnnotations(img.Annotations, project.Classes, label, result);
         }
 
@@ -61,13 +81,20 @@ public static class ProjectValidator
         {
             var ann = annotations[a];
             if (!validIds.Contains(ann.ClassId))
+            {
                 result.AddError($"{imageLabel}, annotation {a}: unknown class id {ann.ClassId}.");
+            }
+
             if (ann.Kind == AnnotationKind.Box)
             {
                 if (ann.Box is null)
+                {
                     result.AddError($"{imageLabel}, annotation {a}: box is missing.");
+                }
                 else
+                {
                     ValidateBox(ann.Box, $"{imageLabel}, annotation {a}", result);
+                }
             }
             else if (ann.Kind == AnnotationKind.Polygon)
             {
@@ -83,9 +110,14 @@ public static class ProjectValidator
     private static void ValidateBox(NormalizedBox box, string ctx, ValidationResult result)
     {
         if (!In01(box.X) || !In01(box.Y) || !In01(box.Width) || !In01(box.Height))
+        {
             result.AddError($"{ctx}: box coordinates must be in [0,1].");
+        }
+
         if (box.Width <= 0 || box.Height <= 0)
+        {
             result.AddError($"{ctx}: box width and height must be positive.");
+        }
     }
 
     private static void ValidatePolygon(List<double> points, string ctx, ValidationResult result)
@@ -95,10 +127,13 @@ public static class ProjectValidator
             result.AddError($"{ctx}: polygon needs at least 3 points (6 numbers).");
             return;
         }
+
         foreach (var p in points)
         {
             if (!In01(p))
+            {
                 result.AddError($"{ctx}: polygon coordinates must be in [0,1].");
+            }
         }
     }
 
@@ -107,7 +142,10 @@ public static class ProjectValidator
     private static bool IsColorArgb(string? color)
     {
         if (string.IsNullOrWhiteSpace(color))
+        {
             return false;
+        }
+
         return color.StartsWith('#') && (color.Length == 7 || color.Length == 9);
     }
 }

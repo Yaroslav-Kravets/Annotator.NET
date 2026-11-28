@@ -1,8 +1,14 @@
-using Annotator.NET.Models;
-using Xunit;
-using Annotator.NET.Services;
+// ---------------------------------------------------------------------------
+// Project: Annotator.NET
+// Copyright (c) beeengine
+// Author: Yaroslav Kravets <beeengine1983@gmail.com>
+// ---------------------------------------------------------------------------
 
 namespace Annotator.NET.Tests;
+
+using Annotator.NET.Models;
+using Annotator.NET.Services;
+using Xunit;
 
 public class YoloFormatTests
 {
@@ -37,13 +43,13 @@ public class YoloFormatTests
             var project = new AnnotationProject
             {
                 Classes = { new LabelClass { Id = 0, Name = "cat" } },
-                Images = { new ImageItem { AbsolutePath = CreateTinyPng(dir), Split = DatasetSplit.Train } }
+                Images = { new ImageItem { AbsolutePath = CreateTinyPng(dir), Split = DatasetSplit.Train } },
             };
             project.Images[0].Annotations.Add(new Annotation
             {
                 ClassId = 0,
                 Kind = AnnotationKind.Box,
-                Box = new NormalizedBox { X = 0.25, Y = 0.25, Width = 0.5, Height = 0.5 }
+                Box = new NormalizedBox { X = 0.25, Y = 0.25, Width = 0.5, Height = 0.5 },
             });
 
             YoloExporter.Export(project, dir);
@@ -53,7 +59,9 @@ public class YoloFormatTests
         finally
         {
             if (Directory.Exists(dir))
+            {
                 Directory.Delete(dir, true);
+            }
         }
     }
 
@@ -61,6 +69,7 @@ public class YoloFormatTests
     {
         Directory.CreateDirectory(dir);
         var path = Path.Combine(dir, "sample.png");
+
         // minimal valid 1x1 PNG
         var png = Convert.FromBase64String(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");

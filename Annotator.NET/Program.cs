@@ -1,7 +1,12 @@
-using System;
-using Avalonia;
+// ---------------------------------------------------------------------------
+// Project: Annotator.NET
+// Copyright (c) beeengine
+// Author: Yaroslav Kravets <beeengine1983@gmail.com>
+// ---------------------------------------------------------------------------
 
 namespace Annotator.NET;
+
+using Avalonia;
 
 internal static class Program
 {

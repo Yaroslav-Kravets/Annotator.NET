@@ -1,9 +1,14 @@
-using System.Globalization;
+// ---------------------------------------------------------------------------
+// Project: Annotator.NET
+// Copyright (c) beeengine
+// Author: Yaroslav Kravets <beeengine1983@gmail.com>
+// ---------------------------------------------------------------------------
+
+namespace Annotator.NET.Services;
+
 using Annotator.NET.Models;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
-
-namespace Annotator.NET.Services;
 
 public static class YoloExporter
 {
@@ -30,7 +35,9 @@ public static class YoloExporter
             var destImage = Path.Combine(destImageDir, destName);
 
             if (File.Exists(image.AbsolutePath))
+            {
                 LinkOrCopy(image.AbsolutePath, destImage);
+            }
 
             var labelDir = Path.Combine(datasetRoot, "labels", split);
             Directory.CreateDirectory(labelDir);
@@ -61,7 +68,10 @@ public static class YoloExporter
             if (detect)
             {
                 if (ann.Kind == AnnotationKind.Box && ann.Box is null)
+                {
                     continue;
+                }
+
                 var box = ann.Kind == AnnotationKind.Box
                     ? ann.Box!
                     : YoloFormat.PolygonToBoundingBox(ann.PolygonPoints);
@@ -70,13 +80,17 @@ public static class YoloExporter
             else
             {
                 if (ann.Kind == AnnotationKind.Box && ann.Box is null)
+                {
                     continue;
+                }
+
                 var points = ann.Kind == AnnotationKind.Polygon
                     ? ann.PolygonPoints
                     : YoloFormat.BoxToPolygon(ann.Box!);
                 lines.Add(YoloFormat.FormatSegmentLine(ann.ClassId, points));
             }
         }
+
         return lines;
     }
 
@@ -88,7 +102,7 @@ public static class YoloExporter
             ["path"] = datasetRoot,
             ["train"] = "images/train",
             ["val"] = hasVal ? "images/val" : "images/train",
-            ["names"] = names
+            ["names"] = names,
         };
 
         var serializer = new SerializerBuilder()
@@ -100,7 +114,10 @@ public static class YoloExporter
     private static void LinkOrCopy(string source, string dest)
     {
         if (File.Exists(dest))
+        {
             return;
+        }
+
         File.Copy(source, dest);
     }
 }

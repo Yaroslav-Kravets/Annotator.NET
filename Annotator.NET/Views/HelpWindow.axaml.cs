@@ -1,21 +1,28 @@
+// ---------------------------------------------------------------------------
+// Project: Annotator.NET
+// Copyright (c) beeengine
+// Author: Yaroslav Kravets <beeengine1983@gmail.com>
+// ---------------------------------------------------------------------------
+
+namespace Annotator.NET.Views;
+
 using Annotator.NET.Services;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Markdown.Avalonia;
 
-namespace Annotator.NET.Views;
-
 public partial class HelpWindow : Window
 {
-    public HelpWindow() : this(ManualContent.Load())
+    public HelpWindow()
+        : this(ManualContent.Load())
     {
     }
 
     public HelpWindow(string manualMarkdown)
     {
-        InitializeComponent();
-        var layout = (DockPanel)Content!;
+        this.InitializeComponent();
+        var layout = (DockPanel)this.Content!;
         layout.Children.Insert(0, new MarkdownScrollViewer
         {
             Markdown = manualMarkdown,
@@ -23,5 +30,5 @@ public partial class HelpWindow : Window
         });
     }
 
-    private void OnCloseClick(object? sender, RoutedEventArgs e) => Close();
+    private void OnCloseClick(object? sender, RoutedEventArgs e) => this.Close();
 }

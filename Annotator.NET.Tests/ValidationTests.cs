@@ -1,8 +1,14 @@
+// ---------------------------------------------------------------------------
+// Project: Annotator.NET
+// Copyright (c) beeengine
+// Author: Yaroslav Kravets <beeengine1983@gmail.com>
+// ---------------------------------------------------------------------------
+
+namespace Annotator.NET.Tests;
+
 using Annotator.NET.Models;
 using Annotator.NET.Services;
 using Xunit;
-
-namespace Annotator.NET.Tests;
 
 public class ValidationTests
 {
@@ -23,11 +29,17 @@ public class ValidationTests
                         {
                             ClassId = 9,
                             Kind = AnnotationKind.Box,
-                            Box = new NormalizedBox { X = 0.1, Y = 0.1, Width = 0.2, Height = 0.2 }
-                        }
-                    ]
-                }
-            ]
+                            Box = new NormalizedBox
+                            {
+                                X = 0.1,
+                                Y = 0.1,
+                                Width = 0.2,
+                                Height = 0.2,
+                            },
+                        },
+                    ],
+                },
+            ],
         };
         var vr = ProjectValidator.Validate(p);
         Assert.False(vr.IsValid);

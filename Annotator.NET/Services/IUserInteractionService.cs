@@ -1,7 +1,14 @@
+// ---------------------------------------------------------------------------
+// Project: Annotator.NET
+// Copyright (c) beeengine
+// Author: Yaroslav Kravets <beeengine1983@gmail.com>
+// ---------------------------------------------------------------------------
+
 namespace Annotator.NET.Services;
 
 public interface IUserInteractionService
 {
     Task ShowValidationAsync(string title, ValidationResult result);
+
     Task<bool> ConfirmAsync(string title, string message);
 }

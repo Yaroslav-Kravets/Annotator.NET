@@ -1,8 +1,14 @@
+// ---------------------------------------------------------------------------
+// Project: Annotator.NET
+// Copyright (c) beeengine
+// Author: Yaroslav Kravets <beeengine1983@gmail.com>
+// ---------------------------------------------------------------------------
+
+namespace Annotator.NET.Services;
+
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Annotator.NET.Models;
-
-namespace Annotator.NET.Services;
 
 public static class ProjectStore
 {
@@ -10,7 +16,7 @@ public static class ProjectStore
     {
         WriteIndented = true,
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
     public static void Save(AnnotationProject project, string path)
@@ -35,9 +41,13 @@ public static class ProjectStore
             vr.AddError($"Invalid JSON: {ex.Message}");
             throw new ProjectValidationException(vr);
         }
+
         var validation = ProjectValidator.Validate(project);
         if (!validation.IsValid)
+        {
             throw new ProjectValidationException(validation);
+        }
+
         return (project, validation);
     }
 }

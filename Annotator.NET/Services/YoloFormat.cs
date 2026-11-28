@@ -1,30 +1,38 @@
-using System.Globalization;
-using Annotator.NET.Models;
+// ---------------------------------------------------------------------------
+// Project: Annotator.NET
+// Copyright (c) beeengine
+// Author: Yaroslav Kravets <beeengine1983@gmail.com>
+// ---------------------------------------------------------------------------
 
 namespace Annotator.NET.Services;
 
+using System.Globalization;
+using Annotator.NET.Models;
+
 public static class YoloFormat
 {
-    public static (double cx, double cy, double w, double h) BoxToYoloDetect(NormalizedBox box)
+    public static (double Cx, double Cy, double W, double H) BoxToYoloDetect(NormalizedBox box)
     {
-        var cx = box.X + box.Width / 2.0;
-        var cy = box.Y + box.Height / 2.0;
+        var cx = box.X + (box.Width / 2.0);
+        var cy = box.Y + (box.Height / 2.0);
         return (cx, cy, box.Width, box.Height);
     }
 
     public static NormalizedBox YoloDetectToBox(double cx, double cy, double w, double h)
         => new()
         {
-            X = cx - w / 2.0,
-            Y = cy - h / 2.0,
+            X = cx - (w / 2.0),
+            Y = cy - (h / 2.0),
             Width = w,
-            Height = h
+            Height = h,
         };
 
     public static NormalizedBox PolygonToBoundingBox(IReadOnlyList<double> points)
     {
         if (points.Count < 4)
+        {
             return new NormalizedBox();
+        }
 
         var xs = new List<double>();
         var ys = new List<double>();
@@ -43,7 +51,7 @@ public static class YoloFormat
             X = minX,
             Y = minY,
             Width = maxX - minX,
-            Height = maxY - minY
+            Height = maxY - minY,
         };
     }
 
@@ -53,22 +61,29 @@ public static class YoloFormat
             box.X, box.Y,
             box.X + box.Width, box.Y,
             box.X + box.Width, box.Y + box.Height,
-            box.X, box.Y + box.Height
+            box.X, box.Y + box.Height,
         };
 
     public static string FormatDetectLine(int classId, NormalizedBox box)
     {
         var (cx, cy, w, h) = BoxToYoloDetect(box);
-        return string.Join(' ',
+        return string.Join(
+            ' ',
             classId.ToString(CultureInfo.InvariantCulture),
-            F(cx), F(cy), F(w), F(h));
+            F(cx),
+            F(cy),
+            F(w),
+            F(h));
     }
 
     public static string FormatSegmentLine(int classId, IReadOnlyList<double> points)
     {
         var parts = new List<string> { classId.ToString(CultureInfo.InvariantCulture) };
         foreach (var p in points)
+        {
             parts.Add(F(p));
+        }
+
         return string.Join(' ', parts);
     }
 
@@ -78,16 +93,22 @@ public static class YoloFormat
         classId = 0;
         var parts = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length < 5)
+        {
             return false;
+        }
 
         if (!int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out classId))
+        {
             return false;
+        }
 
         var values = new double[parts.Length - 1];
         for (var i = 1; i < parts.Length; i++)
         {
             if (!double.TryParse(parts[i], NumberStyles.Float, CultureInfo.InvariantCulture, out values[i - 1]))
+            {
                 return false;
+            }
         }
 
         annotation.ClassId = classId;

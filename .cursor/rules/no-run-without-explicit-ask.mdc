@@ -1,0 +1,20 @@
+---
+description: Do not run the GUI app unless the user explicitly asks
+alwaysApply: true
+---
+
+# Do Not Run Code Without Explicit Request
+
+Do **not** run the **Annotator.NET** desktop application unless the user **explicitly** asks you to run it.
+
+## Allowed without explicit request
+
+- `dotnet build` and `dotnet test` when verifying changes during implementation or CI fixes.
+- Read-only inspection (`git status`, `git log`, reading files, grep).
+
+## Requires explicit user request
+
+- `dotnet run` on the **Annotator.NET** project (GUI).
+- Manual QA sessions that require launching the packaged or dev app.
+
+When verification needs a live UI run, **ask first** or wait until the user says to run it.

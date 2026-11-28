@@ -1,11 +1,16 @@
+// ---------------------------------------------------------------------------
+// Project: Annotator.NET
+// Copyright (c) beeengine
+// Author: Yaroslav Kravets <beeengine1983@gmail.com>
+// ---------------------------------------------------------------------------
+
+namespace Annotator.NET.Views;
+
 using Annotator.NET.Services;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Shapes;
 using Avalonia.Layout;
 using Avalonia.Media;
-
-namespace Annotator.NET.Views;
 
 public sealed class UserInteractionService : IUserInteractionService
 {
@@ -13,19 +18,19 @@ public sealed class UserInteractionService : IUserInteractionService
     private const double MessageMaxWidth = 300;
     private static readonly IBrush WarningFill = new SolidColorBrush(Color.Parse("#E6A817"));
 
-    private readonly Window _owner;
+    private readonly Window owner;
 
-    public UserInteractionService(Window owner) => _owner = owner;
+    public UserInteractionService(Window owner) => this.owner = owner;
 
     public async Task ShowValidationAsync(string title, ValidationResult result)
     {
         var lines = result.Errors.Concat(result.Warnings.Select(w => $"(warning) {w}")).ToList();
         var body = string.Join(Environment.NewLine, lines);
-        await ShowAcknowledgmentAsync(title, body, lines.Count > 4, scrollMaxHeight: 160);
+        await this.ShowAcknowledgmentAsync(title, body, lines.Count > 4, scrollMaxHeight: 160);
     }
 
     public Task<bool> ConfirmAsync(string title, string message)
-        => ShowYesNoAsync(title, message);
+        => this.ShowYesNoAsync(title, message);
 
     private async Task ShowAcknowledgmentAsync(string title, string message, bool scroll, double scrollMaxHeight)
     {
@@ -35,7 +40,7 @@ public sealed class UserInteractionService : IUserInteractionService
         ok.Click += (_, _) => w.Close();
         stack.Children.Add(ok);
         w.Content = stack;
-        await w.ShowDialog(_owner);
+        await w.ShowDialog(this.owner);
     }
 
     private async Task<bool> ShowYesNoAsync(string title, string message)
@@ -47,18 +52,26 @@ public sealed class UserInteractionService : IUserInteractionService
         {
             Orientation = Orientation.Horizontal,
             Spacing = 8,
-            HorizontalAlignment = HorizontalAlignment.Right
+            HorizontalAlignment = HorizontalAlignment.Right,
         };
         var yes = new Button { Content = "Yes" };
         var no = new Button { Content = "No", IsCancel = true };
-        yes.Click += (_, _) => { tcs.TrySetResult(true); w.Close(); };
-        no.Click += (_, _) => { tcs.TrySetResult(false); w.Close(); };
+        yes.Click += (_, _) =>
+        {
+            tcs.TrySetResult(true);
+            w.Close();
+        };
+        no.Click += (_, _) =>
+        {
+            tcs.TrySetResult(false);
+            w.Close();
+        };
         w.Closed += (_, _) => tcs.TrySetResult(false);
         buttons.Children.Add(yes);
         buttons.Children.Add(no);
         stack.Children.Add(buttons);
         w.Content = stack;
-        await w.ShowDialog(_owner);
+        await w.ShowDialog(this.owner);
         return await tcs.Task;
     }
 
