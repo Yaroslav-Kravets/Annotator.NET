@@ -6,6 +6,7 @@
 
 namespace Annotator.NET.Tests;
 
+using Annotator.NET.FileSystem.TestSupport;
 using Annotator.NET.Models;
 using Annotator.NET.Services;
 using Xunit;
@@ -48,21 +49,13 @@ public class ValidationTests
     [Fact]
     public void ClassStore_round_trip()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "annotator-cls-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
-        var path = Path.Combine(dir, "labels.annotator-classes.json");
-        try
-        {
-            ClassStore.Save([new LabelClass { Id = 0, Name = "bee", ColorArgb = "#FF4FC3F7" }], path);
-            var (file, vr) = ClassStore.Load(path);
-            Assert.True(vr.IsValid);
-            Assert.Single(file.Classes);
-            Assert.Equal("bee", file.Classes[0].Name);
-        }
-        finally
-        {
-            Directory.Delete(dir, true);
-        }
+        using var scope = new AppIoTestScope();
+        var path = InMemoryFileSystem.PreparePath(scope.FileSystem, "labels.annotator-classes.json");
+        ClassStore.Save([new LabelClass { Id = 0, Name = "bee", ColorArgb = "#FF4FC3F7" }], path);
+        var (file, vr) = ClassStore.Load(path);
+        Assert.True(vr.IsValid);
+        Assert.Single(file.Classes);
+        Assert.Equal("bee", file.Classes[0].Name);
     }
 
     [Fact]

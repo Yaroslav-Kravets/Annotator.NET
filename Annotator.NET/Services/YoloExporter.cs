@@ -14,9 +14,10 @@ public static class YoloExporter
 {
     public static void Export(AnnotationProject project, string rootFolder)
     {
-        Directory.CreateDirectory(rootFolder);
-        var detectRoot = Path.Combine(rootFolder, "detect");
-        var segmentRoot = Path.Combine(rootFolder, "segment");
+        var fs = AppIo.FileSystem;
+        fs.Directory.CreateDirectory(rootFolder);
+        var detectRoot = fs.Path.Combine(rootFolder, "detect");
+        var segmentRoot = fs.Path.Combine(rootFolder, "segment");
 
         ExportDataset(project, detectRoot, detect: true);
         ExportDataset(project, segmentRoot, detect: false);
@@ -26,21 +27,22 @@ public static class YoloExporter
     {
         EnsureDirs(datasetRoot);
 
+        var fs = AppIo.FileSystem;
         foreach (var image in project.Images)
         {
-            var destImageDir = Path.Combine(datasetRoot, "images", "train");
-            var destName = Path.GetFileName(image.AbsolutePath);
-            var destImage = Path.Combine(destImageDir, destName);
+            var destImageDir = fs.Path.Combine(datasetRoot, "images", "train");
+            var destName = fs.Path.GetFileName(image.AbsolutePath);
+            var destImage = fs.Path.Combine(destImageDir, destName);
 
-            if (File.Exists(image.AbsolutePath))
+            if (fs.File.Exists(image.AbsolutePath))
             {
                 LinkOrCopy(image.AbsolutePath, destImage);
             }
 
-            var labelDir = Path.Combine(datasetRoot, "labels", "train");
-            var labelPath = Path.Combine(labelDir, Path.GetFileNameWithoutExtension(destName) + ".txt");
+            var labelDir = fs.Path.Combine(datasetRoot, "labels", "train");
+            var labelPath = fs.Path.Combine(labelDir, fs.Path.GetFileNameWithoutExtension(destName) + ".txt");
             var lines = BuildLabelLines(image, detect);
-            File.WriteAllLines(labelPath, lines);
+            fs.File.WriteAllLines(labelPath, lines);
         }
 
         WriteDataYaml(datasetRoot, project.Classes);
@@ -48,8 +50,9 @@ public static class YoloExporter
 
     private static void EnsureDirs(string datasetRoot)
     {
-        Directory.CreateDirectory(Path.Combine(datasetRoot, "images", "train"));
-        Directory.CreateDirectory(Path.Combine(datasetRoot, "labels", "train"));
+        var fs = AppIo.FileSystem;
+        fs.Directory.CreateDirectory(fs.Path.Combine(datasetRoot, "images", "train"));
+        fs.Directory.CreateDirectory(fs.Path.Combine(datasetRoot, "labels", "train"));
     }
 
     private static List<string> BuildLabelLines(ImageItem image, bool detect)
@@ -88,6 +91,7 @@ public static class YoloExporter
 
     private static void WriteDataYaml(string datasetRoot, IReadOnlyList<LabelClass> classes)
     {
+        var fs = AppIo.FileSystem;
         var names = classes.OrderBy(c => c.Id).ToDictionary(c => c.Id, c => c.Name);
         var dict = new Dictionary<string, object?>
         {
@@ -100,16 +104,17 @@ public static class YoloExporter
         var serializer = new SerializerBuilder()
             .WithNamingConvention(CamelCaseNamingConvention.Instance)
             .Build();
-        File.WriteAllText(Path.Combine(datasetRoot, "data.yaml"), serializer.Serialize(dict));
+        fs.File.WriteAllText(fs.Path.Combine(datasetRoot, "data.yaml"), serializer.Serialize(dict));
     }
 
     private static void LinkOrCopy(string source, string dest)
     {
-        if (File.Exists(dest))
+        var fs = AppIo.FileSystem;
+        if (fs.File.Exists(dest))
         {
             return;
         }
 
-        File.Copy(source, dest);
+        fs.File.Copy(source, dest);
     }
 }

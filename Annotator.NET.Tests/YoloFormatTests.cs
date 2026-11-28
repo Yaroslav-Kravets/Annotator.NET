@@ -6,12 +6,16 @@
 
 namespace Annotator.NET.Tests;
 
+using Annotator.NET.FileSystem.TestSupport;
 using Annotator.NET.Models;
 using Annotator.NET.Services;
 using Xunit;
 
 public class YoloFormatTests
 {
+    private static readonly byte[] TinyPng = Convert.FromBase64String(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");
+
     [Fact]
     public void Box_round_trip_normalized_coordinates()
     {
@@ -37,45 +41,28 @@ public class YoloFormatTests
     [Fact]
     public void Export_creates_detect_and_segment_yaml()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "annotator-test-" + Guid.NewGuid().ToString("N"));
-        try
+        using var scope = new AppIoTestScope();
+        var fs = scope.FileSystem;
+        var imagePath = InMemoryFileSystem.PreparePath(fs, "imgs", "sample.png");
+        fs.File.WriteAllBytes(imagePath, TinyPng);
+        var exportRoot = InMemoryFileSystem.PreparePath(fs, "out");
+
+        var project = new AnnotationProject
         {
-            var project = new AnnotationProject
-            {
-                Classes = { new LabelClass { Id = 0, Name = "cat" } },
-                Images = { new ImageItem { AbsolutePath = CreateTinyPng(dir) } },
-            };
-            project.Images[0].Annotations.Add(new Annotation
-            {
-                ClassId = 0,
-                Kind = AnnotationKind.Box,
-                Box = new NormalizedBox { X = 0.25, Y = 0.25, Width = 0.5, Height = 0.5 },
-            });
-
-            YoloExporter.Export(project, dir);
-            Assert.True(File.Exists(Path.Combine(dir, "detect", "data.yaml")));
-            Assert.True(File.Exists(Path.Combine(dir, "segment", "data.yaml")));
-            Assert.False(Directory.Exists(Path.Combine(dir, "detect", "images", "val")));
-            Assert.False(Directory.Exists(Path.Combine(dir, "segment", "images", "val")));
-        }
-        finally
+            Classes = { new LabelClass { Id = 0, Name = "cat" } },
+            Images = { new ImageItem { AbsolutePath = imagePath } },
+        };
+        project.Images[0].Annotations.Add(new Annotation
         {
-            if (Directory.Exists(dir))
-            {
-                Directory.Delete(dir, true);
-            }
-        }
-    }
+            ClassId = 0,
+            Kind = AnnotationKind.Box,
+            Box = new NormalizedBox { X = 0.25, Y = 0.25, Width = 0.5, Height = 0.5 },
+        });
 
-    private static string CreateTinyPng(string dir)
-    {
-        Directory.CreateDirectory(dir);
-        var path = Path.Combine(dir, "sample.png");
-
-        // minimal valid 1x1 PNG
-        var png = Convert.FromBase64String(
-            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");
-        File.WriteAllBytes(path, png);
-        return path;
+        YoloExporter.Export(project, exportRoot);
+        Assert.True(fs.File.Exists(fs.Path.Combine(exportRoot, "detect", "data.yaml")));
+        Assert.True(fs.File.Exists(fs.Path.Combine(exportRoot, "segment", "data.yaml")));
+        Assert.False(fs.Directory.Exists(fs.Path.Combine(exportRoot, "detect", "images", "val")));
+        Assert.False(fs.Directory.Exists(fs.Path.Combine(exportRoot, "segment", "images", "val")));
     }
 }

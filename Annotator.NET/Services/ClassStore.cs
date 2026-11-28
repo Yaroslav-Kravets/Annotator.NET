@@ -23,7 +23,7 @@ public static class ClassStore
     {
         FileFormat.EnsureExtension(path, FileFormat.ClassesExtension);
         var file = new ClassListFile { Classes = classes.ToList() };
-        File.WriteAllText(path, JsonSerializer.Serialize(file, Options));
+        AppIo.FileSystem.File.WriteAllText(path, JsonSerializer.Serialize(file, Options));
     }
 
     public static (ClassListFile File, ValidationResult Validation) Load(string path)
@@ -32,7 +32,7 @@ public static class ClassStore
         ClassListFile file;
         try
         {
-            file = JsonSerializer.Deserialize<ClassListFile>(File.ReadAllText(path), Options)
+            file = JsonSerializer.Deserialize<ClassListFile>(AppIo.FileSystem.File.ReadAllText(path), Options)
                    ?? new ClassListFile();
         }
         catch (JsonException ex)

@@ -14,5 +14,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Annotator.NET\Annotator.NET.csproj" />
+    <ProjectReference Include="..\Annotator.NET.FileSystem.TestSupport\Annotator.NET.FileSystem.TestSupport.csproj" />
   </ItemGroup>
 </Project>

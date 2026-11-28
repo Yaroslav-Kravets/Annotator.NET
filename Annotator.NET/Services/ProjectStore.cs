@@ -23,7 +23,7 @@ public static class ProjectStore
     {
         FileFormat.EnsureExtension(path, FileFormat.ProjectExtension);
         var json = JsonSerializer.Serialize(project, Options);
-        File.WriteAllText(path, json);
+        AppIo.FileSystem.File.WriteAllText(path, json);
     }
 
     public static (AnnotationProject Project, ValidationResult Validation) Load(string path)
@@ -32,7 +32,7 @@ public static class ProjectStore
         AnnotationProject project;
         try
         {
-            project = JsonSerializer.Deserialize<AnnotationProject>(File.ReadAllText(path), Options)
+            project = JsonSerializer.Deserialize<AnnotationProject>(AppIo.FileSystem.File.ReadAllText(path), Options)
                       ?? new AnnotationProject();
         }
         catch (JsonException ex)
