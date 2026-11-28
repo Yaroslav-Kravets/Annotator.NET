@@ -38,6 +38,7 @@ public class AnnotationCanvas : Control
 
     public event EventHandler<Annotation>? AnnotationCreated;
     public event EventHandler<Annotation?>? SelectionChanged;
+    public event EventHandler<AnnotationClassChangedEventArgs>? AnnotationClassChanged;
 
     private Rect _imageRect;
     private Point? _dragStart;
@@ -114,6 +115,19 @@ public class AnnotationCanvas : Control
         var p = e.GetPosition(this);
         if (!TryEnsureImageRect() || !_imageRect.Contains(p))
             return;
+
+        if (e.GetCurrentPoint(this).Properties.IsRightButtonPressed)
+        {
+            var hit = HitTest(p);
+            if (hit is null)
+                return;
+
+            SelectedAnnotation = hit;
+            SelectionChanged?.Invoke(this, hit);
+            ShowChangeClassMenu(hit);
+            e.Handled = true;
+            return;
+        }
 
         if (Tool == EditorTool.Select)
         {
@@ -277,7 +291,7 @@ public class AnnotationCanvas : Control
                     Kind = AnnotationKind.Box,
                     Box = new NormalizedBox { X = x, Y = y, Width = w, Height = h }
                 };
-                AnnotationCreated?.Invoke(this, ann);
+                PublishNewAnnotation(ann);
             }
         }
 
@@ -425,6 +439,32 @@ public class AnnotationCanvas : Control
         return Math.Sqrt(dx * dx + dy * dy) < CloseSnapRadiusPixels;
     }
 
+    private void ShowChangeClassMenu(Annotation ann)
+    {
+        if (LabelClasses is null || LabelClasses.Count == 0)
+            return;
+
+        var menu = new ContextMenu();
+        foreach (var cls in LabelClasses)
+        {
+            var classId = cls.Id;
+            var item = new MenuItem
+            {
+                Header = cls.Name,
+                IsChecked = classId == ann.ClassId,
+            };
+            item.Click += (_, _) =>
+            {
+                if (classId != ann.ClassId)
+                    AnnotationClassChanged?.Invoke(this, new AnnotationClassChangedEventArgs(ann, classId));
+            };
+            menu.Items.Add(item);
+        }
+
+        menu.PlacementTarget = this;
+        menu.Open(this);
+    }
+
     private void FinishPolygonFromPointer()
     {
         FinishPolygon();
@@ -445,8 +485,16 @@ public class AnnotationCanvas : Control
         var ann = new Annotation { ClassId = ClassId, Kind = AnnotationKind.Polygon, PolygonPoints = pts };
         _polygonDraft.Clear();
         _polygonCursor = null;
-        AnnotationCreated?.Invoke(this, ann);
+        PublishNewAnnotation(ann);
         InvalidateVisual();
+    }
+
+    private void PublishNewAnnotation(Annotation ann)
+    {
+        AnnotationCreated?.Invoke(this, ann);
+        SelectedAnnotation = ann;
+        SelectionChanged?.Invoke(this, ann);
+        ShowChangeClassMenu(ann);
     }
 
     private bool TryHitHandleOnAnnotations(Point p, out Annotation? ann, out int handleIndex)

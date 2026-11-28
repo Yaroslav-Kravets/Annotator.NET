@@ -28,6 +28,11 @@ public partial class MainWindow : Window
             };
             Canvas.AnnotationCreated += (_, ann) => vm.CommitAnnotation(ann);
             Canvas.SelectionChanged += (_, ann) => vm.SelectAnnotation(ann);
+            Canvas.AnnotationClassChanged += (_, e) =>
+            {
+                vm.ChangeAnnotationClass(e.Annotation, e.NewClassId);
+                Canvas.InvalidateVisual();
+            };
         }
     }
 

@@ -305,6 +305,20 @@ public partial class MainViewModel : ObservableObject
 
     public void SelectAnnotation(Annotation? annotation) => SelectedAnnotation = annotation;
 
+    public void ChangeAnnotationClass(Annotation annotation, int classId)
+    {
+        if (SelectedRow is null)
+            return;
+        if (!Classes.Any(c => c.Id == classId))
+            return;
+
+        annotation.ClassId = classId;
+        SelectedClassId = classId;
+        SelectedClassItem = Classes.FirstOrDefault(c => c.Id == classId);
+        SelectedAnnotation = annotation;
+        RefreshImageRow(SelectedRow);
+    }
+
     private void ApplyProject(AnnotationProject loaded)
     {
         Project.Classes.Clear();

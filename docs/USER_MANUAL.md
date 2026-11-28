@@ -30,6 +30,8 @@ Desktop image annotator for YOLO object detection (boxes) and segmentation (poly
 | Box | B | Drag a rectangle |
 | Polygon | P | Preview next edge with a dashed line; click vertices; when the pointer is near the first point it highlights amber—click to close, **double-click**, or press **Enter**; **Esc** cancels |
 
+**Right-click** a box or polygon (any tool) to change its class; the menu shows a check on the annotation’s current class. Choosing a class also updates the toolbar class for new shapes. After drawing a box or closing a polygon, the same class menu opens automatically (last-selected class checked).
+
 **Train / Val** sets the split for the current image (for YOLO export).
 
 **Delete ann.** (**Delete** key) asks **Yes/No** to remove the selected annotation; if none is selected, an error message is shown.
