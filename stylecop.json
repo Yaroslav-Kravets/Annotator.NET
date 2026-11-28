@@ -4,7 +4,7 @@
     "documentationRules": {
       "xmlHeader": false,
       "companyName": "beeengine",
-      "copyrightText": "---------------------------------------------------------------------------\nProject: Annotator.NET\nCopyright (c) {companyName}\nAuthor: Yaroslav Kravets <beeengine1983@gmail.com>\n---------------------------------------------------------------------------"
+      "copyrightText": "---------------------------------------------------------------------------\nProject: YOLO Image Annotator.NET\nCopyright (c) {companyName}\nAuthor: Yaroslav Kravets <beeengine1983@gmail.com>\n---------------------------------------------------------------------------"
     }
   }
 }

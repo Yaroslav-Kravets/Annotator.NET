@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// Project: Annotator.NET
+// Project: YOLO Image Annotator.NET
 // Copyright (c) beeengine
 // Author: Yaroslav Kravets <beeengine1983@gmail.com>
 // ---------------------------------------------------------------------------
@@ -16,6 +16,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         this.InitializeComponent();
+        this.Title = AppBranding.DisplayName;
         this.Loaded += this.OnLoaded;
         this.KeyDown += this.OnKeyDown;
     }

@@ -1,4 +1,6 @@
-# YOLO Image Annotator on .NET
+# YOLO Image Annotator.NET
+
+**Work in progress — not finished yet.**
 
 Desktop image annotator for YOLO training: bounding boxes and segmentation polygons on large image sets.
 

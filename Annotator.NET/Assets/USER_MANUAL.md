@@ -1,4 +1,4 @@
-# Annotator.NET user manual
+# YOLO Image Annotator.NET user manual
 
 Desktop image annotator for YOLO object detection (boxes) and segmentation (polygons).
 

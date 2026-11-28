@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// Project: Annotator.NET
+// Project: YOLO Image Annotator.NET
 // Copyright (c) beeengine
 // Author: Yaroslav Kravets <beeengine1983@gmail.com>
 // ---------------------------------------------------------------------------
@@ -45,7 +45,7 @@ public sealed class FileDialogService : IFileDialogService
             Title = "Save project",
             SuggestedFileName = (suggestedBaseName ?? "untitled") + FileFormat.ProjectExtension,
             DefaultExtension = "annotator.json",
-            FileTypeChoices = [new FilePickerFileType("Annotator project") { Patterns = ["*.annotator.json"] }],
+            FileTypeChoices = [new FilePickerFileType($"{AppBranding.DisplayName} project") { Patterns = ["*.annotator.json"] }],
             SuggestedStartLocation = startFolder,
         });
         var path = file?.Path.LocalPath;
@@ -60,7 +60,7 @@ public sealed class FileDialogService : IFileDialogService
         {
             Title = "Load project",
             AllowMultiple = false,
-            FileTypeFilter = [new FilePickerFileType("Annotator project") { Patterns = ["*.annotator.json"] }],
+            FileTypeFilter = [new FilePickerFileType($"{AppBranding.DisplayName} project") { Patterns = ["*.annotator.json"] }],
             SuggestedStartLocation = startFolder,
         });
         var path = files.Count > 0 ? files[0].Path.LocalPath : null;
@@ -75,7 +75,7 @@ public sealed class FileDialogService : IFileDialogService
             Title = "Save classes",
             SuggestedFileName = (suggestedBaseName ?? "untitled") + FileFormat.ClassesExtension,
             DefaultExtension = "annotator-classes.json",
-            FileTypeChoices = [new FilePickerFileType("Annotator classes") { Patterns = ["*.annotator-classes.json"] }],
+            FileTypeChoices = [new FilePickerFileType($"{AppBranding.DisplayName} classes") { Patterns = ["*.annotator-classes.json"] }],
         });
         return file?.Path.LocalPath;
     }
@@ -86,7 +86,7 @@ public sealed class FileDialogService : IFileDialogService
         {
             Title = "Load classes",
             AllowMultiple = false,
-            FileTypeFilter = [new FilePickerFileType("Annotator classes") { Patterns = ["*.annotator-classes.json"] }],
+            FileTypeFilter = [new FilePickerFileType($"{AppBranding.DisplayName} classes") { Patterns = ["*.annotator-classes.json"] }],
         });
         return files.Count > 0 ? files[0].Path.LocalPath : null;
     }

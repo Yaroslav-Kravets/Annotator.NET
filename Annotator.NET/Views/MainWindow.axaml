@@ -4,7 +4,7 @@
         xmlns:views="using:Annotator.NET.Views"
         x:Class="Annotator.NET.Views.MainWindow"
         x:DataType="vm:MainViewModel"
-        Title="Annotator.NET"
+        Title=""
         Width="1200" Height="800">
   <DockPanel>
     <Menu DockPanel.Dock="Top">

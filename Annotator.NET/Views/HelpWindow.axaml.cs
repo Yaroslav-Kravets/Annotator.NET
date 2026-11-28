@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// Project: Annotator.NET
+// Project: YOLO Image Annotator.NET
 // Copyright (c) beeengine
 // Author: Yaroslav Kravets <beeengine1983@gmail.com>
 // ---------------------------------------------------------------------------
@@ -22,6 +22,7 @@ public partial class HelpWindow : Window
     public HelpWindow(string manualMarkdown)
     {
         this.InitializeComponent();
+        this.Title = $"{AppBranding.DisplayName} — User manual";
         var layout = (DockPanel)this.Content!;
         layout.Children.Insert(0, new MarkdownScrollViewer
         {
