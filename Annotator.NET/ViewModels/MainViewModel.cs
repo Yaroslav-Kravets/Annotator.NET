@@ -17,6 +17,7 @@ public partial class MainViewModel : ObservableObject
 {
     private IFileDialogService? dialogs;
     private IUserInteractionService? ui;
+    private string? loadedBitmapPath;
 
     public AnnotationProject Project { get; } = new();
 
@@ -387,7 +388,6 @@ public partial class MainViewModel : ObservableObject
         this.SelectedRow.Item.Annotations.Remove(this.SelectedAnnotation);
         this.SelectedAnnotation = null;
         this.RefreshCurrentAnnotations();
-        this.RefreshImageRow(this.SelectedRow);
     }
 
     public void CommitAnnotation(Annotation annotation)
@@ -400,7 +400,6 @@ public partial class MainViewModel : ObservableObject
         annotation.ClassId = this.SelectedClassId;
         this.SelectedRow.Item.Annotations.Add(annotation);
         this.RefreshCurrentAnnotations();
-        this.RefreshImageRow(this.SelectedRow);
     }
 
     public void SelectAnnotation(Annotation? annotation) => this.SelectedAnnotation = annotation;
@@ -421,7 +420,6 @@ public partial class MainViewModel : ObservableObject
         this.SelectedClassId = classId;
         this.SelectedClassItem = this.Classes.FirstOrDefault(c => c.Id == classId);
         this.SelectedAnnotation = annotation;
-        this.RefreshImageRow(this.SelectedRow);
     }
 
     private void ApplyProject(AnnotationProject loaded)
@@ -520,15 +518,26 @@ public partial class MainViewModel : ObservableObject
 
     private void LoadCurrentImage()
     {
-        this.CurrentBitmap?.Dispose();
-        this.CurrentBitmap = null;
-        if (this.SelectedRow is null || !File.Exists(this.SelectedRow.Item.AbsolutePath))
+        var path = this.SelectedRow?.Item.AbsolutePath;
+        if (this.CurrentBitmap is not null
+            && path is not null
+            && File.Exists(path)
+            && string.Equals(path, this.loadedBitmapPath, StringComparison.OrdinalIgnoreCase))
         {
             return;
         }
 
-        using var stream = File.OpenRead(this.SelectedRow.Item.AbsolutePath);
+        this.CurrentBitmap?.Dispose();
+        this.CurrentBitmap = null;
+        this.loadedBitmapPath = null;
+        if (path is null || !File.Exists(path))
+        {
+            return;
+        }
+
+        using var stream = File.OpenRead(path);
         this.CurrentBitmap = new Bitmap(stream);
+        this.loadedBitmapPath = path;
     }
 
     private void RefreshCurrentAnnotations()
@@ -542,16 +551,6 @@ public partial class MainViewModel : ObservableObject
         foreach (var a in this.SelectedRow.Item.Annotations)
         {
             this.CurrentAnnotations.Add(a);
-        }
-    }
-
-    private void RefreshImageRow(ImageRowViewModel row)
-    {
-        var idx = this.ImageRows.IndexOf(row);
-        if (idx >= 0)
-        {
-            this.ImageRows[idx] = new ImageRowViewModel(row.Item);
-            this.SelectedRow = this.ImageRows[idx];
         }
     }
 

@@ -56,6 +56,12 @@ Warnings (e.g. missing image files on disk) may be shown but loading still succe
 - **← / →** — Previous / next image
 - **V / B / P** — Select / Box / Polygon
 - **Delete** — Delete selected annotation
+- **Mouse wheel** — Zoom in or out at the pointer (0.25×–32×; 1× fits the window)
+- **Ctrl++ / Ctrl+-** — Zoom in or out (toward the selection when one is selected)
+- **Ctrl+0** — Reset zoom to fit the window (1×)
+- **Zoom slider** — Right side of the status bar; same 0.25×–32× range
+- **Scroll bars** — Pan when the image is larger than the view
+- **Middle-button drag** — Pan the image while zoomed
 
 ## Help
 

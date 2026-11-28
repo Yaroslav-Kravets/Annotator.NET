@@ -21,6 +21,10 @@ public class AnnotationCanvas : Control
     private const double HandleDrawRadius = 5;
     private const double CloseSnapRadiusPixels = 14;
     private const double CloseSnapFirstHandleRadius = 8;
+    public const double MinZoom = 0.25;
+    public const double MaxZoom = 32;
+    public const double FitZoom = 1;
+    private const double ZoomStep = 1.1;
     private static readonly IBrush CloseSnapHighlightFill = new SolidColorBrush(Color.Parse("#E6A817"));
     public static readonly StyledProperty<Bitmap?> ImageProperty =
         AvaloniaProperty.Register<AnnotationCanvas, Bitmap?>(nameof(Image));
@@ -46,6 +50,8 @@ public class AnnotationCanvas : Control
 
     public event EventHandler<AnnotationClassChangedEventArgs>? AnnotationClassChanged;
 
+    public event EventHandler? ViewTransformChanged;
+
     private readonly List<Point> polygonDraft = new();
     private Rect imageRect;
     private Point? dragStart;
@@ -59,6 +65,13 @@ public class AnnotationCanvas : Control
     private Annotation? editTarget;
     private NormalizedBox? editStartBox;
     private bool polygonSuppressPressUntilRelease;
+    private double zoom = FitZoom;
+    private double panX;
+    private double panY;
+    private bool panning;
+    private Point? panDragOrigin;
+    private double panDragStartX;
+    private double panDragStartY;
 
     public Bitmap? Image
     {
@@ -99,7 +112,16 @@ public class AnnotationCanvas : Control
     static AnnotationCanvas()
     {
         AnnotationsProperty.Changed.AddClassHandler<AnnotationCanvas>((c, _) => c.InvalidateVisual());
-        ImageProperty.Changed.AddClassHandler<AnnotationCanvas>((c, _) => c.InvalidateVisual());
+        ImageProperty.Changed.AddClassHandler<AnnotationCanvas>((c, _) =>
+        {
+            c.zoom = FitZoom;
+            c.panX = 0;
+            c.panY = 0;
+            c.panning = false;
+            c.panDragOrigin = null;
+            c.InvalidateVisual();
+            c.ViewTransformChanged?.Invoke(c, EventArgs.Empty);
+        });
         AffectsRender<AnnotationCanvas>(ToolProperty, ClassIdProperty, SelectedAnnotationProperty);
         ToolProperty.Changed.AddClassHandler<AnnotationCanvas>((c, e) =>
         {
@@ -110,10 +132,96 @@ public class AnnotationCanvas : Control
         });
     }
 
+    public double Zoom => this.zoom;
+
+    public double HorizontalExtent => this.MeasuredExtent(horizontal: true);
+
+    public double VerticalExtent => this.MeasuredExtent(horizontal: false);
+
+    public double HorizontalViewport => Math.Max(0, this.Bounds.Width);
+
+    public double VerticalViewport => Math.Max(0, this.Bounds.Height);
+
+    public double HorizontalOffset
+    {
+        get => ScrollFromPan(this.panX, this.Bounds.Width, this.HorizontalExtent);
+        set => this.SetOffset(horizontal: true, value);
+    }
+
+    public double VerticalOffset
+    {
+        get => ScrollFromPan(this.panY, this.Bounds.Height, this.VerticalExtent);
+        set => this.SetOffset(horizontal: false, value);
+    }
+
+    public void ZoomIn() => this.ZoomBy(ZoomStep, this.ZoomAnchor());
+
+    public void ZoomOut() => this.ZoomBy(1 / ZoomStep, this.ZoomAnchor());
+
+    public void SetZoom(double value)
+    {
+        var next = Math.Clamp(value, MinZoom, MaxZoom);
+        if (!this.TryEnsureImageRect())
+        {
+            if (Math.Abs(this.zoom - next) < 1e-6)
+            {
+                return;
+            }
+
+            this.zoom = next;
+            this.InvalidateVisual();
+            this.ViewTransformChanged?.Invoke(this, EventArgs.Empty);
+            return;
+        }
+
+        this.ZoomBy(next / this.zoom, new Point(this.Bounds.Width / 2, this.Bounds.Height / 2));
+    }
+
+    public void ResetZoom()
+    {
+        if (Math.Abs(this.zoom - FitZoom) < 1e-6 && Math.Abs(this.panX) < 1e-6 && Math.Abs(this.panY) < 1e-6)
+        {
+            return;
+        }
+
+        var hadRect = this.TryEnsureImageRect();
+        var old = this.imageRect;
+        this.zoom = FitZoom;
+        this.panX = 0;
+        this.panY = 0;
+        this.panning = false;
+        this.panDragOrigin = null;
+        if (!hadRect)
+        {
+            this.InvalidateVisual();
+            this.ViewTransformChanged?.Invoke(this, EventArgs.Empty);
+            return;
+        }
+
+        this.ApplyViewChange(old);
+    }
+
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
         this.Focusable = true;
+        this.ClipToBounds = true;
+    }
+
+    protected override void OnSizeChanged(SizeChangedEventArgs e)
+    {
+        base.OnSizeChanged(e);
+        var old = this.imageRect;
+        if (this.Image is null || this.Bounds.Width <= 0 || this.Bounds.Height <= 0)
+        {
+            this.panX = 0;
+            this.panY = 0;
+            this.ViewTransformChanged?.Invoke(this, EventArgs.Empty);
+            return;
+        }
+
+        this.ClampPan();
+        this.ApplyViewChange(old);
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
@@ -121,6 +229,21 @@ public class AnnotationCanvas : Control
         base.OnPointerPressed(e);
         this.Focus();
         var p = e.GetPosition(this);
+        if (e.GetCurrentPoint(this).Properties.IsMiddleButtonPressed)
+        {
+            if (this.TryEnsureImageRect() && this.HasScrollableOverflow())
+            {
+                this.panning = true;
+                this.panDragOrigin = p;
+                this.panDragStartX = this.panX;
+                this.panDragStartY = this.panY;
+                e.Pointer.Capture(this);
+                e.Handled = true;
+            }
+
+            return;
+        }
+
         if (!this.TryEnsureImageRect() || !this.imageRect.Contains(p))
         {
             return;
@@ -231,6 +354,21 @@ public class AnnotationCanvas : Control
     {
         base.OnPointerMoved(e);
         var p = e.GetPosition(this);
+        if (this.panning && this.panDragOrigin is { } origin)
+        {
+            var old = this.imageRect;
+            this.panX = this.panDragStartX + (p.X - origin.X);
+            this.panY = this.panDragStartY + (p.Y - origin.Y);
+            this.ClampPan();
+            if (this.Image is not null && this.Bounds.Width > 0 && this.Bounds.Height > 0)
+            {
+                this.ApplyViewChange(old);
+            }
+
+            e.Handled = true;
+            return;
+        }
+
         if (this.Tool == EditorTool.Box && this.dragStart is not null)
         {
             this.dragCurrent = p;
@@ -293,6 +431,12 @@ public class AnnotationCanvas : Control
     {
         base.OnPointerReleased(e);
         this.polygonSuppressPressUntilRelease = false;
+        if (this.panning)
+        {
+            this.EndPan(e.Pointer);
+            return;
+        }
+
         if (this.Tool == EditorTool.Box && this.dragStart is not null && this.dragCurrent is not null)
         {
             var a = this.ToNormalized(this.dragStart.Value);
@@ -323,6 +467,13 @@ public class AnnotationCanvas : Control
         this.editStartBox = null;
     }
 
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        base.OnPointerCaptureLost(e);
+        this.panning = false;
+        this.panDragOrigin = null;
+    }
+
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
@@ -341,34 +492,55 @@ public class AnnotationCanvas : Control
         }
     }
 
-    public override void Render(DrawingContext context)
+    protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
-        base.Render(context);
-        context.FillRectangle(Brushes.Black, new Rect(this.Bounds.Size));
-        if (this.Image is null)
+        base.OnPointerWheelChanged(e);
+        var delta = e.Delta.Y;
+        if (Math.Abs(delta) < 0.01 || !this.TryEnsureImageRect())
         {
             return;
         }
 
-        this.imageRect = this.ComputeImageRect();
-        context.DrawImage(this.Image, new Rect(this.Image.Size), this.imageRect);
-
-        if (this.Annotations is not null)
+        if (Math.Abs(delta) >= 20)
         {
-            foreach (var ann in this.Annotations)
+            delta /= 120;
+        }
+
+        this.ZoomBy(Math.Pow(ZoomStep, delta), e.GetPosition(this));
+        e.Handled = true;
+    }
+
+    public override void Render(DrawingContext context)
+    {
+        base.Render(context);
+        using (context.PushClip(new Rect(this.Bounds.Size)))
+        {
+            context.FillRectangle(Brushes.Black, new Rect(this.Bounds.Size));
+            if (this.Image is null)
             {
-                this.DrawAnnotation(context, ann, ann == this.SelectedAnnotation);
+                return;
             }
-        }
 
-        if (this.Tool == EditorTool.Box && this.dragStart is not null && this.dragCurrent is not null)
-        {
-            this.DrawDraftBox(context, this.dragStart.Value, this.dragCurrent.Value);
-        }
+            this.imageRect = this.ComputeImageRect();
+            context.DrawImage(this.Image, new Rect(this.Image.Size), this.imageRect);
 
-        if (this.Tool == EditorTool.Polygon && (this.polygonDraft.Count > 0 || this.polygonCursor is not null))
-        {
-            this.DrawDraftPolygon(context);
+            if (this.Annotations is not null)
+            {
+                foreach (var ann in this.Annotations)
+                {
+                    this.DrawAnnotation(context, ann, ann == this.SelectedAnnotation);
+                }
+            }
+
+            if (this.Tool == EditorTool.Box && this.dragStart is not null && this.dragCurrent is not null)
+            {
+                this.DrawDraftBox(context, this.dragStart.Value, this.dragCurrent.Value);
+            }
+
+            if (this.Tool == EditorTool.Polygon && (this.polygonDraft.Count > 0 || this.polygonCursor is not null))
+            {
+                this.DrawDraftPolygon(context);
+            }
         }
     }
 
@@ -782,16 +954,213 @@ public class AnnotationCanvas : Control
 
     private Rect ComputeImageRect()
     {
-        var imgW = this.Image!.Size.Width;
-        var imgH = this.Image.Size.Height;
-        var cw = this.Bounds.Width;
-        var ch = this.Bounds.Height;
-        var scale = Math.Min(cw / imgW, ch / imgH);
-        var w = imgW * scale;
-        var h = imgH * scale;
-        var x = (cw - w) / 2;
-        var y = (ch - h) / 2;
+        var (w, h) = this.FittedSize();
+        var x = ((this.Bounds.Width - w) / 2) + this.panX;
+        var y = ((this.Bounds.Height - h) / 2) + this.panY;
         return new Rect(x, y, w, h);
+    }
+
+    private (double Width, double Height) FittedSize()
+    {
+        var image = this.Image!;
+        var fit = Math.Min(this.Bounds.Width / image.Size.Width, this.Bounds.Height / image.Size.Height);
+        var scale = fit * this.zoom;
+        return (image.Size.Width * scale, image.Size.Height * scale);
+    }
+
+    private void ZoomBy(double factor, Point anchor)
+    {
+        if (!this.TryEnsureImageRect() || factor <= 0 || double.IsNaN(factor) || double.IsInfinity(factor))
+        {
+            return;
+        }
+
+        var old = this.imageRect;
+        var nx = (anchor.X - old.X) / old.Width;
+        var ny = (anchor.Y - old.Y) / old.Height;
+        var next = Math.Clamp(this.zoom * factor, MinZoom, MaxZoom);
+        if (Math.Abs(next - this.zoom) < 1e-6)
+        {
+            return;
+        }
+
+        this.zoom = next;
+        var (width, height) = this.FittedSize();
+        this.panX = anchor.X - (nx * width) - ((this.Bounds.Width - width) / 2);
+        this.panY = anchor.Y - (ny * height) - ((this.Bounds.Height - height) / 2);
+        this.ClampPan();
+        this.ApplyViewChange(old);
+    }
+
+    private Point ZoomAnchor()
+    {
+        if (this.SelectedAnnotation is { } selected && this.TryEnsureImageRect())
+        {
+            var center = this.SelectionCenter(selected);
+            if (center is { } point)
+            {
+                return point;
+            }
+        }
+
+        return new Point(this.Bounds.Width / 2, this.Bounds.Height / 2);
+    }
+
+    private Point? SelectionCenter(Annotation ann)
+    {
+        if (ann.Kind == AnnotationKind.Box && ann.Box is not null)
+        {
+            return this.ToView(ann.Box).Center;
+        }
+
+        if (ann.Kind == AnnotationKind.Polygon && ann.PolygonPoints.Count >= 4)
+        {
+            return this.PolygonViewBounds(ann.PolygonPoints).Center;
+        }
+
+        return null;
+    }
+
+    private void ApplyViewChange(Rect oldRect)
+    {
+        var updated = this.ComputeImageRect();
+        this.RemapViewPoints(oldRect, updated);
+        this.imageRect = updated;
+        this.InvalidateVisual();
+        this.ViewTransformChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void RemapViewPoints(Rect oldRect, Rect newRect)
+    {
+        if (oldRect.Width <= 0 || oldRect.Height <= 0 || newRect.Width <= 0 || newRect.Height <= 0)
+        {
+            return;
+        }
+
+        for (var i = 0; i < this.polygonDraft.Count; i++)
+        {
+            this.polygonDraft[i] = MapPoint(this.polygonDraft[i], oldRect, newRect);
+        }
+
+        if (this.polygonCursor is { } cursor)
+        {
+            this.polygonCursor = MapPoint(cursor, oldRect, newRect);
+        }
+
+        if (this.dragStart is { } start)
+        {
+            this.dragStart = MapPoint(start, oldRect, newRect);
+        }
+
+        if (this.dragCurrent is { } current)
+        {
+            this.dragCurrent = MapPoint(current, oldRect, newRect);
+        }
+
+        this.moveStart = MapPoint(this.moveStart, oldRect, newRect);
+    }
+
+    private static Point MapPoint(Point p, Rect oldRect, Rect newRect)
+    {
+        var nx = (p.X - oldRect.X) / oldRect.Width;
+        var ny = (p.Y - oldRect.Y) / oldRect.Height;
+        return new Point(newRect.X + (nx * newRect.Width), newRect.Y + (ny * newRect.Height));
+    }
+
+    private void EndPan(IPointer pointer)
+    {
+        this.panning = false;
+        this.panDragOrigin = null;
+        pointer.Capture(null);
+    }
+
+    private void SetOffset(bool horizontal, double scroll)
+    {
+        if (!this.TryEnsureImageRect())
+        {
+            return;
+        }
+
+        var old = this.imageRect;
+        var previousX = this.panX;
+        var previousY = this.panY;
+        var (width, height) = this.FittedSize();
+        if (horizontal)
+        {
+            var maximum = Math.Max(0, width - this.Bounds.Width);
+            this.panX = ((width - this.Bounds.Width) / 2) - Math.Clamp(scroll, 0, maximum);
+        }
+        else
+        {
+            var maximum = Math.Max(0, height - this.Bounds.Height);
+            this.panY = ((height - this.Bounds.Height) / 2) - Math.Clamp(scroll, 0, maximum);
+        }
+
+        this.ClampPan();
+        if (Math.Abs(this.panX - previousX) < 1e-4 && Math.Abs(this.panY - previousY) < 1e-4)
+        {
+            return;
+        }
+
+        this.ApplyViewChange(old);
+    }
+
+    private double MeasuredExtent(bool horizontal)
+    {
+        if (this.Image is null || this.Bounds.Width <= 0 || this.Bounds.Height <= 0)
+        {
+            return 0;
+        }
+
+        var (width, height) = this.FittedSize();
+        return horizontal ? width : height;
+    }
+
+    private bool HasScrollableOverflow()
+    {
+        if (this.Image is null || this.Bounds.Width <= 0 || this.Bounds.Height <= 0)
+        {
+            return false;
+        }
+
+        var (width, height) = this.FittedSize();
+        return width > this.Bounds.Width || height > this.Bounds.Height;
+    }
+
+    private static double ScrollFromPan(double pan, double view, double size)
+    {
+        if (size <= view)
+        {
+            return 0;
+        }
+
+        return ((size - view) / 2) - pan;
+    }
+
+    private void ClampPan()
+    {
+        if (this.Image is null || this.Bounds.Width <= 0 || this.Bounds.Height <= 0)
+        {
+            this.panX = 0;
+            this.panY = 0;
+            return;
+        }
+
+        var (width, height) = this.FittedSize();
+        this.panX = ClampPanAxis(this.panX, this.Bounds.Width, width);
+        this.panY = ClampPanAxis(this.panY, this.Bounds.Height, height);
+    }
+
+    private static double ClampPanAxis(double pan, double view, double size)
+    {
+        var overflow = size - view;
+        if (overflow <= 0)
+        {
+            return 0;
+        }
+
+        var limit = overflow / 2;
+        return Math.Clamp(pan, -limit, limit);
     }
 
     private Point ToNormalized(Point p)
