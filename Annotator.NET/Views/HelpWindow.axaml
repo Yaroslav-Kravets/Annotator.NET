@@ -5,8 +5,5 @@
         Width="720" Height="640">
   <DockPanel Margin="8">
     <Button DockPanel.Dock="Bottom" Content="Close" HorizontalAlignment="Right" Margin="0,8,0,0" Click="OnCloseClick" />
-    <ScrollViewer>
-      <TextBlock x:Name="ManualText" TextWrapping="Wrap" />
-    </ScrollViewer>
   </DockPanel>
 </Window>
