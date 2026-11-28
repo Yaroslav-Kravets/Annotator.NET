@@ -26,7 +26,7 @@ Desktop image annotator for YOLO object detection (boxes) and segmentation (poly
 
 | Tool | Shortcut | Action |
 |------|----------|--------|
-| Select | V | Click a box to select; drag to move |
+| Select | V | Click a box or polygon to select; drag to move |
 | Box | B | Drag a rectangle |
 | Polygon | P | Click points; **Enter** or click first point to finish; **Esc** cancels |
 

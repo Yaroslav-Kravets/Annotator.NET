@@ -40,6 +40,7 @@ public class AnnotationCanvas : Control
     private Annotation? _moving;
     private Point _moveStart;
     private NormalizedBox? _moveStartBox;
+    private List<double>? _moveStartPolygon;
 
     public Bitmap? Image
     {
@@ -103,6 +104,8 @@ public class AnnotationCanvas : Control
             var hit = HitTest(p);
             SelectedAnnotation = hit;
             SelectionChanged?.Invoke(this, hit);
+            _moveStartPolygon = null;
+            _moveStartBox = null;
             if (hit?.Kind == AnnotationKind.Box && hit.Box is not null)
             {
                 _moving = hit;
@@ -115,6 +118,14 @@ public class AnnotationCanvas : Control
                     Height = hit.Box.Height
                 };
             }
+            else if (hit?.Kind == AnnotationKind.Polygon && hit.PolygonPoints.Count >= 6)
+            {
+                _moving = hit;
+                _moveStart = p;
+                _moveStartPolygon = hit.PolygonPoints.ToList();
+            }
+            else
+                _moving = null;
             InvalidateVisual();
             return;
         }
@@ -156,16 +167,30 @@ public class AnnotationCanvas : Control
             return;
         }
 
-        if (Tool == EditorTool.Select && _moving is not null && _moveStartBox is not null)
+        if (Tool == EditorTool.Select && _moving is not null)
         {
             var startNorm = ToNormalized(_moveStart);
             var curNorm = ToNormalized(p);
             var dx = curNorm.X - startNorm.X;
             var dy = curNorm.Y - startNorm.Y;
-            _moving.Box!.X = Clamp01(_moveStartBox.X + dx);
-            _moving.Box.Y = Clamp01(_moveStartBox.Y + dy);
-            _moving.Box.Width = _moveStartBox.Width;
-            _moving.Box.Height = _moveStartBox.Height;
+
+            if (_moving.Kind == AnnotationKind.Box && _moveStartBox is not null && _moving.Box is not null)
+            {
+                _moving.Box.X = Clamp01(_moveStartBox.X + dx);
+                _moving.Box.Y = Clamp01(_moveStartBox.Y + dy);
+                _moving.Box.Width = _moveStartBox.Width;
+                _moving.Box.Height = _moveStartBox.Height;
+            }
+            else if (_moving.Kind == AnnotationKind.Polygon && _moveStartPolygon is not null)
+            {
+                var (cdx, cdy) = ClampPolygonMoveDelta(_moveStartPolygon, dx, dy);
+                for (var i = 0; i < _moveStartPolygon.Count; i += 2)
+                {
+                    _moving.PolygonPoints[i] = _moveStartPolygon[i] + cdx;
+                    _moving.PolygonPoints[i + 1] = _moveStartPolygon[i + 1] + cdy;
+                }
+            }
+
             InvalidateVisual();
         }
     }
@@ -197,6 +222,7 @@ public class AnnotationCanvas : Control
         _dragCurrent = null;
         _moving = null;
         _moveStartBox = null;
+        _moveStartPolygon = null;
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
@@ -308,8 +334,77 @@ public class AnnotationCanvas : Control
                 if (ToView(ann.Box).Contains(p))
                     return ann;
             }
+            else if (ann.Kind == AnnotationKind.Polygon && ann.PolygonPoints.Count >= 6
+                     && PolygonContains(p, ann.PolygonPoints))
+                return ann;
         }
         return null;
+    }
+
+    private bool PolygonContains(Point p, IReadOnlyList<double> points)
+    {
+        var bounds = PolygonViewBounds(points);
+        var inflated = bounds.Inflate(4);
+        if (!inflated.Contains(p))
+            return false;
+
+        var geo = CreatePolygonGeometry(points);
+        if (geo.FillContains(p))
+            return true;
+
+        return geo.StrokeContains(new Pen(Brushes.Black, 6), p);
+    }
+
+    private Rect PolygonViewBounds(IReadOnlyList<double> points)
+    {
+        var minX = double.PositiveInfinity;
+        var minY = double.PositiveInfinity;
+        var maxX = double.NegativeInfinity;
+        var maxY = double.NegativeInfinity;
+        for (var i = 0; i < points.Count; i += 2)
+        {
+            var vp = ToViewPoint(points[i], points[i + 1]);
+            minX = Math.Min(minX, vp.X);
+            minY = Math.Min(minY, vp.Y);
+            maxX = Math.Max(maxX, vp.X);
+            maxY = Math.Max(maxY, vp.Y);
+        }
+
+        return new Rect(minX, minY, maxX - minX, maxY - minY);
+    }
+
+    private StreamGeometry CreatePolygonGeometry(IReadOnlyList<double> points)
+    {
+        var geo = new StreamGeometry();
+        using (var gc = geo.Open())
+        {
+            var first = ToViewPoint(points[0], points[1]);
+            gc.BeginFigure(first, true);
+            for (var i = 2; i < points.Count; i += 2)
+                gc.LineTo(ToViewPoint(points[i], points[i + 1]));
+            gc.EndFigure(true);
+        }
+
+        return geo;
+    }
+
+    private static (double dx, double dy) ClampPolygonMoveDelta(IReadOnlyList<double> start, double dx, double dy)
+    {
+        var minX = double.PositiveInfinity;
+        var minY = double.PositiveInfinity;
+        var maxX = double.NegativeInfinity;
+        var maxY = double.NegativeInfinity;
+        for (var i = 0; i < start.Count; i += 2)
+        {
+            minX = Math.Min(minX, start[i]);
+            maxX = Math.Max(maxX, start[i]);
+            minY = Math.Min(minY, start[i + 1]);
+            maxY = Math.Max(maxY, start[i + 1]);
+        }
+
+        dx = Math.Clamp(dx, -minX, 1 - maxX);
+        dy = Math.Clamp(dy, -minY, 1 - maxY);
+        return (dx, dy);
     }
 
     private Rect ComputeImageRect()
