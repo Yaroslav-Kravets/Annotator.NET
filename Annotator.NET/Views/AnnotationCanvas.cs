@@ -598,7 +598,7 @@ public class AnnotationCanvas : Control
     private void DrawAnnotation(DrawingContext ctx, Annotation ann, bool selected)
     {
         var color = this.BrushForClass(ann.ClassId);
-        var pen = new Pen(color, selected ? 3 : 2);
+        var pen = new Pen(color, 1);
         if (ann.Kind == AnnotationKind.Box && ann.Box is not null)
         {
             var r = this.ToView(ann.Box);
