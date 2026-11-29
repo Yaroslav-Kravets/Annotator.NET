@@ -32,7 +32,7 @@ The **toolbar** under the menu uses **icons**; hover an icon for its action and 
 |------|----------|--------|
 | Select | V | Click to select; drag body to move; drag corner handles to resize a box or move polygon vertices (unavailable until an image is loaded) |
 | Box | B | Drag a rectangle (unavailable until an image is loaded) |
-| Polygon | P | Preview next edge with a dashed line; click vertices; when the pointer is near the first point it highlights amber—click to close, **double-click**, or press **Enter**; **Esc** cancels (unavailable until an image is loaded) |
+| Polygon | P | Preview next edge with a dashed line; click vertices; a polygon needs at least 3 points. When the pointer is near the first point it highlights amber—click to close, **double-click**, or press **Enter**. A double-click does not close the polygon before the third point; **Esc** cancels (unavailable until an image is loaded) |
 
 **Right-click** a box or polygon (any tool) to change its class; the menu shows a check on the annotation’s current class. Choosing a class also updates the toolbar class for new shapes. After drawing a box or closing a polygon, the same class menu opens automatically (last-selected class checked).
 

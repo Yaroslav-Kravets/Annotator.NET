@@ -351,9 +351,13 @@ public class AnnotationCanvas : Control
                 return;
             }
 
-            if (e.ClickCount >= 2 && this.polygonDraft.Count >= 3)
+            if (e.ClickCount >= 2)
             {
-                this.FinishPolygonFromPointer();
+                if (this.polygonDraft.Count >= 3)
+                {
+                    this.FinishPolygonFromPointer();
+                }
+
                 return;
             }
 
