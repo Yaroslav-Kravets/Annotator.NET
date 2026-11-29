@@ -33,7 +33,7 @@
       <TextBlock x:Name="ZoomLabel" Grid.Column="2" MinWidth="52" Margin="8,0,0,0" VerticalAlignment="Center" Text="1×" />
     </Grid>
     <Grid ColumnDefinitions="260,*,280" Margin="8">
-      <ListBox Grid.Column="0" ItemsSource="{Binding ImageRows}" SelectedItem="{Binding SelectedRow}">
+      <ListBox x:Name="ImageList" Grid.Column="0" ItemsSource="{Binding ImageRows}" SelectedItem="{Binding SelectedRow}">
         <ListBox.ItemTemplate>
           <DataTemplate>
             <TextBlock Text="{Binding Display}" />

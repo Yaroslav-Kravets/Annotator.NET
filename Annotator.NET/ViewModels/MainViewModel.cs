@@ -66,6 +66,7 @@ public partial class MainViewModel : ObservableObject
         this.LoadCurrentImage();
         this.RefreshCurrentAnnotations();
         this.UpdateStatus();
+        this.RemoveSelectedImageCommand.NotifyCanExecuteChanged();
     }
 
     partial void OnSelectedClassItemChanged(LabelClass? value)
@@ -128,11 +129,14 @@ public partial class MainViewModel : ObservableObject
 
     private bool CanStepImage() => this.ImageRows.Count > 1;
 
+    private bool CanRemoveSelectedImage() => this.SelectedRow is not null;
+
     private void NotifyImageCountCommands()
     {
         this.ExportYoloCommand.NotifyCanExecuteChanged();
         this.PreviousImageCommand.NotifyCanExecuteChanged();
         this.NextImageCommand.NotifyCanExecuteChanged();
+        this.RemoveSelectedImageCommand.NotifyCanExecuteChanged();
     }
 
     [RelayCommand]
@@ -164,6 +168,35 @@ public partial class MainViewModel : ObservableObject
         {
             this.AddImages(ImageFileScanner.FromFolder(folder));
         }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanRemoveSelectedImage))]
+    private async Task RemoveSelectedImageAsync()
+    {
+        if (this.ui is null || this.SelectedRow is null)
+        {
+            return;
+        }
+
+        var display = this.SelectedRow.Display;
+        var ok = await this.ui.ConfirmAsync(
+            "Remove image",
+            $"Remove \"{display}\" from the project? The file on disk is kept; annotations on this image are removed from the project.");
+        if (!ok)
+        {
+            return;
+        }
+
+        var idx = this.ImageRows.IndexOf(this.SelectedRow);
+        var item = this.SelectedRow.Item;
+        this.Project.Images.Remove(item);
+        this.ImageRows.Remove(this.SelectedRow);
+        this.SelectedRow = this.ImageRows.Count > 0
+            ? this.ImageRows[Math.Min(idx, this.ImageRows.Count - 1)]
+            : null;
+        this.MarkProjectDirty();
+        this.NotifyImageCountCommands();
+        this.UpdateStatus();
     }
 
     [RelayCommand(CanExecute = nameof(CanSaveProject))]

@@ -10,7 +10,9 @@ using Annotator.NET.Services;
 
 internal sealed class StubUserInteractionService : IUserInteractionService
 {
+    public bool ConfirmResult { get; set; }
+
     public Task ShowValidationAsync(string title, ValidationResult result) => Task.CompletedTask;
 
-    public Task<bool> ConfirmAsync(string title, string message) => Task.FromResult(false);
+    public Task<bool> ConfirmAsync(string title, string message) => Task.FromResult(this.ConfirmResult);
 }

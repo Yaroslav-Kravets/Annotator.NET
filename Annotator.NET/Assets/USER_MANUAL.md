@@ -8,6 +8,8 @@ Desktop image annotator for YOLO object detection (boxes) and segmentation (poly
 2. **Open folder** — add every image in a single folder (no subfolders).
 3. Pick an image from the list on the left. The status bar shows `current / total`.
 
+**Remove image from the list:** **Delete** with the image list focused, or **right-click** an image row and choose **Remove image…**. Both ask **Yes/No** before dropping the image from the project (the file on disk is kept; its annotations are removed from the project).
+
 The **toolbar** under the menu uses **icons**; hover an icon for its action and **keyboard shortcut** (where one exists). Grayed-out icons and menu items are unavailable until their condition is met (for example, nothing to save yet, or no annotation selected).
 
 ## Classes (labels)
@@ -55,7 +57,7 @@ Warnings (e.g. missing image files on disk) may be shown but loading still succe
 - **Ctrl+S** — Save project
 - **← / →** — Previous / next image (unavailable with fewer than two images)
 - **V / B / P** — Select / Box / Polygon
-- **Delete** — Delete selected annotation
+- **Delete** — With the image list focused, remove the selected image from the project; otherwise delete the selected annotation on the canvas
 - **Mouse wheel** — Zoom in or out at the pointer (0.25×–32×; 1× fits the window)
 - **Ctrl++ / Ctrl+-** — Zoom in or out (toward the selection when one is selected)
 - **Ctrl+0** — Reset zoom to fit the window (1×)

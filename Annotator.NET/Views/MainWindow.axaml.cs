@@ -10,13 +10,16 @@ using System.Globalization;
 
 using Annotator.NET.Services;
 using Annotator.NET.ViewModels;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.VisualTree;
 
 public partial class MainWindow : Window
 {
     private bool syncingView;
+    private MenuItem? removeImageMenuItem;
 
     public MainWindow()
     {
@@ -28,6 +31,14 @@ public partial class MainWindow : Window
         this.HorizontalScroll.ValueChanged += (_, e) => this.OnHorizontalScrollChanged(e.NewValue);
         this.VerticalScroll.ValueChanged += (_, e) => this.OnVerticalScrollChanged(e.NewValue);
         this.ZoomSlider.ValueChanged += (_, e) => this.OnZoomSliderChanged(e.NewValue);
+        this.ImageList.PointerPressed += this.OnImageListPointerPressed;
+        this.removeImageMenuItem = new MenuItem { Header = "Remove image..." };
+        var imageListMenu = new ContextMenu
+        {
+            Items = { this.removeImageMenuItem },
+        };
+        imageListMenu.Opening += this.OnImageListContextMenuOpening;
+        this.ImageList.ContextMenu = imageListMenu;
         this.SyncViewControls();
     }
 
@@ -35,6 +46,11 @@ public partial class MainWindow : Window
     {
         if (this.DataContext is MainViewModel vm)
         {
+            if (this.removeImageMenuItem is not null)
+            {
+                this.removeImageMenuItem.Command = vm.RemoveSelectedImageCommand;
+            }
+
             vm.AttachServices(new FileDialogService(this), new UserInteractionService(this));
             vm.ShowManualRequested += (_, _) =>
             {
@@ -118,10 +134,64 @@ public partial class MainWindow : Window
             vm.NextImageCommand.Execute(null);
         }
 
-        if (e.Key == Key.Delete)
+        if (e.Key == Key.Delete && e.Source is not TextBox)
         {
-            _ = vm.DeleteSelectedAnnotationCommand.ExecuteAsync(null);
+            if (this.ImageList.IsKeyboardFocusWithin)
+            {
+                if (vm.RemoveSelectedImageCommand.CanExecute(null))
+                {
+                    _ = vm.RemoveSelectedImageCommand.ExecuteAsync(null);
+                }
+
+                e.Handled = true;
+            }
+            else if (vm.DeleteSelectedAnnotationCommand.CanExecute(null))
+            {
+                _ = vm.DeleteSelectedAnnotationCommand.ExecuteAsync(null);
+                e.Handled = true;
+            }
         }
+    }
+
+    private void OnImageListContextMenuOpening(object? sender, EventArgs e)
+    {
+        if (this.DataContext is not MainViewModel vm || this.removeImageMenuItem is null)
+        {
+            return;
+        }
+
+        this.removeImageMenuItem.IsEnabled = vm.RemoveSelectedImageCommand.CanExecute(null);
+    }
+
+    private void OnImageListPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(this.ImageList).Properties.IsRightButtonPressed)
+        {
+            return;
+        }
+
+        if (this.DataContext is not MainViewModel vm)
+        {
+            return;
+        }
+
+        if (e.Source is not Visual visual)
+        {
+            return;
+        }
+
+        var current = visual;
+        while (current is not null && current is not ListBoxItem && current != this.ImageList)
+        {
+            current = current.GetVisualParent();
+        }
+
+        if (current is not ListBoxItem { DataContext: ImageRowViewModel row })
+        {
+            return;
+        }
+
+        vm.SelectedRow = row;
     }
 
     private void OnHorizontalScrollChanged(double value)

@@ -98,6 +98,47 @@ public class CommandAvailabilityTests
     }
 
     [AvaloniaFact]
+    public void Remove_image_disabled_without_selection_and_requires_confirm()
+    {
+        var vm = new MainViewModel();
+        Assert.False(vm.RemoveSelectedImageCommand.CanExecute(null));
+
+        var path = WriteTempPng();
+        vm.AddImages(new[] { path });
+        Assert.True(vm.RemoveSelectedImageCommand.CanExecute(null));
+    }
+
+    [AvaloniaFact]
+    public async Task Remove_image_cancel_keeps_list()
+    {
+        var path = WriteTempPng();
+        var vm = new MainViewModel();
+        vm.AttachServices(new StubFileDialogService(), new StubUserInteractionService { ConfirmResult = false });
+        vm.AddImages(new[] { path });
+
+        await vm.RemoveSelectedImageCommand.ExecuteAsync(null);
+
+        Assert.Single(vm.ImageRows);
+    }
+
+    [AvaloniaFact]
+    public async Task Remove_image_confirmed_empties_project_and_marks_dirty()
+    {
+        var path = WriteTempPng();
+        var vm = new MainViewModel();
+        vm.AttachServices(new StubFileDialogService(), new StubUserInteractionService { ConfirmResult = true });
+        vm.AddImages(new[] { path });
+        vm.MarkProjectClean();
+
+        await vm.RemoveSelectedImageCommand.ExecuteAsync(null);
+
+        Assert.Empty(vm.ImageRows);
+        Assert.False(vm.ExportYoloCommand.CanExecute(null));
+        Assert.True(vm.IsDirty);
+        Assert.False(vm.RemoveSelectedImageCommand.CanExecute(null));
+    }
+
+    [AvaloniaFact]
     public void Previous_next_disabled_with_single_image()
     {
         var path = WriteTempPng();
