@@ -32,7 +32,7 @@ The **toolbar** under the menu uses **icons**; hover an icon for its action and 
 |------|----------|--------|
 | Select | V | Click to select; drag body to move; drag corner handles to resize a box or move polygon vertices (unavailable until an image is loaded) |
 | Box | B | Drag a rectangle (unavailable until an image is loaded) |
-| Polygon | P | Preview next edge with a dashed line; click vertices; a polygon needs at least 3 points. When the pointer is near the first point it highlights amber—click to close, **double-click**, or press **Enter**. A double-click does not close the polygon before the third point; **Esc** cancels (unavailable until an image is loaded) |
+| Polygon | P | Preview next edge with a dashed line; click vertices; a polygon needs at least 3 points. When the pointer is near the first point it highlights amber—click to close, **double-click**, or press **Enter**. A double-click does not close the polygon before the third point; **Backspace** removes the last point; **Esc** cancels the whole polygon (unavailable until an image is loaded) |
 
 While a polygon is unfinished, the top menu and the whole toolbar, including the class list and add class, are unavailable until it is finished with **Enter** or cancelled with **Esc**.
 

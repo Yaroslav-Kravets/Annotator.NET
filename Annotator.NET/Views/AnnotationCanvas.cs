@@ -515,6 +515,14 @@ public class AnnotationCanvas : Control
             this.FinishPolygon();
         }
 
+        if (e.Key == Key.Back && this.Tool == EditorTool.Polygon && this.polygonDraft.Count > 0)
+        {
+            this.polygonDraft.RemoveAt(this.polygonDraft.Count - 1);
+            this.NotifyOpenPolygonChanged();
+            this.InvalidateVisual();
+            e.Handled = true;
+        }
+
         if (e.Key == Key.Escape)
         {
             this.polygonDraft.Clear();
