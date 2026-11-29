@@ -18,6 +18,10 @@
         <MenuItem Header="Export YOLO..." Command="{Binding ExportYoloCommand}" />
         <MenuItem Header="Import YOLO data.yaml..." Command="{Binding ImportYoloCommand}" />
       </MenuItem>
+      <MenuItem Header="Edit">
+        <MenuItem Header="Undo" Command="{Binding UndoCommand}" InputGesture="Ctrl+Z" />
+        <MenuItem Header="Redo" Command="{Binding RedoCommand}" InputGesture="Ctrl+Y" />
+      </MenuItem>
       <MenuItem Header="Classes">
         <MenuItem Header="Save classes..." Command="{Binding SaveClassesCommand}" />
         <MenuItem Header="Load classes..." Command="{Binding LoadClassesCommand}" />

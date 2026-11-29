@@ -50,4 +50,18 @@ public static class ProjectStore
 
         return (project, validation);
     }
+
+    public static AnnotationProject Clone(AnnotationProject project)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        return JsonSerializer.Deserialize<AnnotationProject>(JsonSerializer.Serialize(project, Options), Options)
+            ?? new AnnotationProject();
+    }
+
+    public static bool ContentEquals(AnnotationProject left, AnnotationProject right)
+    {
+        ArgumentNullException.ThrowIfNull(left);
+        ArgumentNullException.ThrowIfNull(right);
+        return JsonSerializer.Serialize(left, Options) == JsonSerializer.Serialize(right, Options);
+    }
 }

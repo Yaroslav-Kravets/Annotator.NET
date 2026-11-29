@@ -1,0 +1,270 @@
+// ---------------------------------------------------------------------------
+// Project: YOLO Image Annotator.NET
+// Copyright (c) beeengine
+// Author: Yaroslav Kravets <beeengine1983@gmail.com>
+// ---------------------------------------------------------------------------
+
+namespace Annotator.NET.Tests;
+
+using Annotator.NET.Models;
+using Annotator.NET.ViewModels;
+using Avalonia.Headless.XUnit;
+using Xunit;
+
+public class UndoHistoryTests
+{
+    private static readonly byte[] TinyPng = Convert.FromBase64String(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");
+
+    [Fact]
+    public void Undo_and_redo_class_and_a_new_edit_clears_redo()
+    {
+        var vm = new MainViewModel();
+        Assert.False(vm.UndoCommand.CanExecute(null));
+        Assert.False(vm.RedoCommand.CanExecute(null));
+
+        vm.AddClassCommand.Execute(null);
+        Assert.Single(vm.Classes);
+        Assert.True(vm.IsDirty);
+        Assert.True(vm.UndoCommand.CanExecute(null));
+
+        vm.UndoCommand.Execute(null);
+        Assert.Empty(vm.Classes);
+        Assert.False(vm.IsDirty);
+        Assert.False(vm.SaveProjectCommand.CanExecute(null));
+        Assert.True(vm.RedoCommand.CanExecute(null));
+
+        vm.RedoCommand.Execute(null);
+        Assert.Single(vm.Classes);
+        Assert.True(vm.IsDirty);
+
+        vm.UndoCommand.Execute(null);
+        vm.AddClassCommand.Execute(null);
+        Assert.False(vm.RedoCommand.CanExecute(null));
+        Assert.Single(vm.Classes);
+    }
+
+    [AvaloniaFact]
+    public async Task Undo_back_to_saved_step_disables_save()
+    {
+        var imagePath = WriteTempPng();
+        var projectPath = Path.Combine(Path.GetTempPath(), $"undo-{Guid.NewGuid():N}.annotator.json");
+        var vm = new MainViewModel();
+        vm.AttachServices(new StubFileDialogService(), new StubUserInteractionService());
+        vm.AddImages(new[] { imagePath });
+        vm.ProjectFilePath = projectPath;
+
+        await vm.SaveProjectCommand.ExecuteAsync(null);
+        Assert.False(vm.SaveProjectCommand.CanExecute(null));
+
+        vm.AddClassCommand.Execute(null);
+        Assert.True(vm.SaveProjectCommand.CanExecute(null));
+
+        vm.UndoCommand.Execute(null);
+        Assert.False(vm.SaveProjectCommand.CanExecute(null));
+        Assert.True(vm.ExportYoloCommand.CanExecute(null));
+
+        try
+        {
+            File.Delete(projectPath);
+        }
+        catch
+        {
+            // best effort
+        }
+    }
+
+    [AvaloniaFact]
+    public void Undo_restores_annotation_and_geometry()
+    {
+        var imagePath = WriteTempPng();
+        var vm = new MainViewModel();
+        vm.AddImages(new[] { imagePath });
+        var ann = new Annotation
+        {
+            Kind = AnnotationKind.Box,
+            Box = new NormalizedBox { X = 0.1, Y = 0.2, Width = 0.3, Height = 0.4 },
+        };
+        vm.CommitAnnotation(ann);
+        Assert.Single(vm.SelectedRow!.Item.Annotations);
+
+        vm.UndoCommand.Execute(null);
+        Assert.Empty(vm.SelectedRow!.Item.Annotations);
+        vm.RedoCommand.Execute(null);
+        Assert.Single(vm.SelectedRow!.Item.Annotations);
+
+        vm.BeginAnnotationEdit();
+        vm.SelectedRow.Item.Annotations[0].Box!.X = 0.55;
+        vm.CommitAnnotationEdit();
+        vm.UndoCommand.Execute(null);
+        Assert.InRange(vm.SelectedRow.Item.Annotations[0].Box!.X, 0.09, 0.11);
+    }
+
+    [AvaloniaFact]
+    public void Undo_and_redo_added_images()
+    {
+        var imagePath = WriteTempPng();
+        var vm = new MainViewModel();
+        vm.AddImages(new[] { imagePath });
+        Assert.Single(vm.ImageRows);
+        Assert.NotEmpty(vm.Classes);
+
+        vm.UndoCommand.Execute(null);
+        Assert.Empty(vm.ImageRows);
+        Assert.Empty(vm.Classes);
+
+        vm.RedoCommand.Execute(null);
+        Assert.Single(vm.ImageRows);
+        Assert.NotEmpty(vm.Classes);
+    }
+
+    [AvaloniaFact]
+    public async Task Undo_remove_image_restores_its_annotations()
+    {
+        var imagePath = WriteTempPng();
+        var vm = new MainViewModel();
+        vm.AttachServices(new StubFileDialogService(), new StubUserInteractionService { ConfirmResult = true });
+        vm.AddImages(new[] { imagePath });
+        vm.CommitAnnotation(new Annotation
+        {
+            Kind = AnnotationKind.Box,
+            Box = new NormalizedBox { X = 0.1, Y = 0.2, Width = 0.3, Height = 0.4 },
+        });
+
+        await vm.RemoveSelectedImageCommand.ExecuteAsync(null);
+        Assert.Empty(vm.ImageRows);
+
+        vm.UndoCommand.Execute(null);
+        Assert.Single(vm.ImageRows);
+        Assert.Single(vm.SelectedRow!.Item.Annotations);
+        Assert.InRange(vm.SelectedRow.Item.Annotations[0].Box!.X, 0.09, 0.11);
+    }
+
+    [AvaloniaFact]
+    public async Task Undo_remove_selects_the_restored_image()
+    {
+        var first = WriteTempPng();
+        var second = WriteTempPng();
+        var vm = new MainViewModel();
+        vm.AttachServices(new StubFileDialogService(), new StubUserInteractionService { ConfirmResult = true });
+        vm.AddImages(new[] { first });
+        vm.AddImages(new[] { second });
+        vm.SelectedRow = vm.ImageRows[1];
+        vm.CommitAnnotation(new Annotation
+        {
+            Kind = AnnotationKind.Box,
+            Box = new NormalizedBox { X = 0.1, Y = 0.2, Width = 0.3, Height = 0.4 },
+        });
+
+        await vm.RemoveSelectedImageCommand.ExecuteAsync(null);
+        Assert.Equal(first, vm.SelectedRow!.Item.AbsolutePath);
+
+        vm.UndoCommand.Execute(null);
+        Assert.Equal(second, vm.SelectedRow!.Item.AbsolutePath);
+        Assert.Single(vm.SelectedRow.Item.Annotations);
+    }
+
+    [AvaloniaFact]
+    public void Redo_added_image_selects_the_restored_image()
+    {
+        var first = WriteTempPng();
+        var second = WriteTempPng();
+        var vm = new MainViewModel();
+        vm.AddImages(new[] { first });
+        vm.AddImages(new[] { second });
+        Assert.Equal(first, vm.SelectedRow!.Item.AbsolutePath);
+
+        vm.UndoCommand.Execute(null);
+        Assert.Equal(first, vm.SelectedRow!.Item.AbsolutePath);
+
+        vm.RedoCommand.Execute(null);
+        Assert.Equal(second, vm.SelectedRow!.Item.AbsolutePath);
+    }
+
+    [AvaloniaFact]
+    public void Undo_and_redo_annotation_class_change()
+    {
+        var imagePath = WriteTempPng();
+        var vm = new MainViewModel();
+        vm.AddImages(new[] { imagePath });
+        vm.CommitAnnotation(new Annotation
+        {
+            Kind = AnnotationKind.Box,
+            Box = new NormalizedBox { X = 0.1, Y = 0.2, Width = 0.3, Height = 0.4 },
+        });
+        var originalClassId = vm.SelectedRow!.Item.Annotations[0].ClassId;
+        vm.AddClassCommand.Execute(null);
+        var newClassId = vm.SelectedClassId;
+        Assert.NotEqual(originalClassId, newClassId);
+
+        vm.ChangeAnnotationClass(vm.SelectedRow.Item.Annotations[0], newClassId);
+        Assert.Equal(newClassId, vm.SelectedRow.Item.Annotations[0].ClassId);
+
+        vm.UndoCommand.Execute(null);
+        Assert.Equal(originalClassId, vm.SelectedRow.Item.Annotations[0].ClassId);
+
+        vm.RedoCommand.Execute(null);
+        Assert.Equal(newClassId, vm.SelectedRow.Item.Annotations[0].ClassId);
+    }
+
+    [AvaloniaFact]
+    public async Task Undo_import_restores_images_annotations_and_project_path()
+    {
+        var imagePath = WriteTempPng();
+        var dataset = WriteTinyDataset();
+        var projectPath = Path.Combine(Path.GetTempPath(), $"kept-{Guid.NewGuid():N}.annotator.json");
+        var vm = new MainViewModel();
+        vm.AttachServices(new StubFileDialogService { DataYamlPath = dataset }, new StubUserInteractionService());
+        vm.ProjectFilePath = projectPath;
+        vm.AddImages(new[] { imagePath });
+        vm.CommitAnnotation(new Annotation
+        {
+            Kind = AnnotationKind.Box,
+            Box = new NormalizedBox { X = 0.2, Y = 0.2, Width = 0.2, Height = 0.2 },
+        });
+
+        await vm.ImportYoloCommand.ExecuteAsync(null);
+        Assert.Null(vm.ProjectFilePath);
+        Assert.DoesNotContain(
+            vm.ImageRows,
+            row => string.Equals(row.Item.AbsolutePath, imagePath, StringComparison.OrdinalIgnoreCase));
+
+        vm.UndoCommand.Execute(null);
+        Assert.Equal(projectPath, vm.ProjectFilePath);
+        Assert.Single(vm.ImageRows);
+        Assert.Equal(imagePath, vm.SelectedRow!.Item.AbsolutePath);
+        Assert.Single(vm.SelectedRow.Item.Annotations);
+
+        vm.RedoCommand.Execute(null);
+        Assert.Null(vm.ProjectFilePath);
+        Assert.DoesNotContain(
+            vm.ImageRows,
+            row => string.Equals(row.Item.AbsolutePath, imagePath, StringComparison.OrdinalIgnoreCase));
+
+        vm.UndoCommand.Execute(null);
+        vm.AddClassCommand.Execute(null);
+        vm.UndoCommand.Execute(null);
+        Assert.Equal(projectPath, vm.ProjectFilePath);
+        Assert.Single(vm.SelectedRow!.Item.Annotations);
+    }
+
+    private static string WriteTempPng()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"annotator-undo-{Guid.NewGuid():N}.png");
+        File.WriteAllBytes(path, TinyPng);
+        return path;
+    }
+
+    private static string WriteTinyDataset()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"annotator-yolo-{Guid.NewGuid():N}");
+        var images = Path.Combine(root, "images", "train");
+        Directory.CreateDirectory(images);
+        File.WriteAllBytes(Path.Combine(images, "frame.png"), TinyPng);
+        var yaml = Path.Combine(root, "data.yaml");
+        File.WriteAllText(
+            yaml,
+            "path: .\ntrain: images/train\nnames:\n  - cat\n");
+        return yaml;
+    }
+}

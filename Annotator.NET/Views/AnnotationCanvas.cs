@@ -52,7 +52,11 @@ public class AnnotationCanvas : Control
 
     public event EventHandler? ViewTransformChanged;
 
+    public event EventHandler? AnnotationEditBeginning;
+
     public event EventHandler<Annotation>? AnnotationEdited;
+
+    public event EventHandler? AnnotationEditCancelled;
 
     private readonly List<Point> polygonDraft = new();
     private Rect imageRect;
@@ -68,6 +72,7 @@ public class AnnotationCanvas : Control
     private NormalizedBox? editStartBox;
     private List<double>? editStartPolygon;
     private bool polygonSuppressPressUntilRelease;
+    private bool geometryEditPending;
     private double zoom = FitZoom;
     private double panX;
     private double panY;
@@ -321,6 +326,11 @@ public class AnnotationCanvas : Control
                     this.moveStart = p;
                     this.moveStartPolygon = hit.PolygonPoints.ToList();
                 }
+            }
+
+            if (this.moving is not null || this.editTarget is not null)
+            {
+                this.ArmGeometryEdit();
             }
 
             this.InvalidateVisual();
@@ -804,45 +814,67 @@ public class AnnotationCanvas : Control
         return points;
     }
 
+    private void ArmGeometryEdit()
+    {
+        this.geometryEditPending = true;
+        this.AnnotationEditBeginning?.Invoke(this, EventArgs.Empty);
+    }
+
     private void NotifyAnnotationGeometryEdited()
     {
-        if (this.Tool != EditorTool.Select)
+        if (!this.geometryEditPending)
         {
             return;
         }
 
+        if (this.Tool == EditorTool.Select && this.GeometryChanged())
+        {
+            this.geometryEditPending = false;
+            var edited = this.moving ?? this.editTarget;
+            if (edited is not null)
+            {
+                this.AnnotationEdited?.Invoke(this, edited);
+            }
+
+            return;
+        }
+
+        this.geometryEditPending = false;
+        this.AnnotationEditCancelled?.Invoke(this, EventArgs.Empty);
+    }
+
+    private bool GeometryChanged()
+    {
         if (this.moving is not null)
         {
             if (this.moving.Kind == AnnotationKind.Box
                 && this.moving.Box is not null
-                && this.moveStartBox is not null
-                && !BoxesEqual(this.moving.Box, this.moveStartBox))
+                && this.moveStartBox is not null)
             {
-                this.AnnotationEdited?.Invoke(this, this.moving);
+                return !BoxesEqual(this.moving.Box, this.moveStartBox);
             }
-            else if (this.moving.Kind == AnnotationKind.Polygon
-                     && this.moveStartPolygon is not null
-                     && !PointsEqual(this.moving.PolygonPoints, this.moveStartPolygon))
+
+            if (this.moving.Kind == AnnotationKind.Polygon && this.moveStartPolygon is not null)
             {
-                this.AnnotationEdited?.Invoke(this, this.moving);
+                return !PointsEqual(this.moving.PolygonPoints, this.moveStartPolygon);
             }
         }
         else if (this.editTarget is not null)
         {
             if (this.editTarget.Kind == AnnotationKind.Box
                 && this.editTarget.Box is not null
-                && this.editStartBox is not null
-                && !BoxesEqual(this.editTarget.Box, this.editStartBox))
+                && this.editStartBox is not null)
             {
-                this.AnnotationEdited?.Invoke(this, this.editTarget);
+                return !BoxesEqual(this.editTarget.Box, this.editStartBox);
             }
-            else if (this.editTarget.Kind == AnnotationKind.Polygon
-                     && this.editStartPolygon is not null
-                     && !PointsEqual(this.editTarget.PolygonPoints, this.editStartPolygon))
+
+            if (this.editTarget.Kind == AnnotationKind.Polygon && this.editStartPolygon is not null)
             {
-                this.AnnotationEdited?.Invoke(this, this.editTarget);
+                return !PointsEqual(this.editTarget.PolygonPoints, this.editStartPolygon);
             }
         }
+
+        return false;
     }
 
     private static bool BoxesEqual(NormalizedBox a, NormalizedBox b) =>

@@ -52,8 +52,14 @@ Warnings (e.g. missing image files on disk) may be shown but loading still succe
 
 **Import YOLO** reads a `data.yaml` and label files into the project.
 
+## Undo and redo
+
+**Edit → Undo** (**Ctrl+Z**) and **Edit → Redo** (**Ctrl+Y**, or **Ctrl+Shift+Z**) step through project changes: loading and removing images, and annotation changes (create, delete, move, resize, and class). Class list edits are on the same stack. The toolbar icons sit next to Load project and stay disabled when there is nothing to undo or redo. Zoom, pan, and the current tool are not recorded. Loading a project starts a fresh history. Importing a YOLO dataset is one undo step: Undo brings back the previous images, annotations, and project file. Saving marks the current step clean, so undoing back to that step disables Save until you edit again. Class-name typing keeps the text box undo and does not use these shortcuts.
+
 ## Keyboard shortcuts
 
+- **Ctrl+Z** — Undo
+- **Ctrl+Y** / **Ctrl+Shift+Z** — Redo
 - **Ctrl+S** — Save project
 - **← / →** — Previous / next image (unavailable with fewer than two images)
 - **V / B / P** — Select / Box / Polygon

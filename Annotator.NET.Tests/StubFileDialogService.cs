@@ -30,5 +30,7 @@ internal sealed class StubFileDialogService : IFileDialogService
 
     public Task<string?> PickExportFolderAsync() => Task.FromResult<string?>(null);
 
-    public Task<string?> PickDataYamlAsync() => Task.FromResult<string?>(null);
+    public string? DataYamlPath { get; set; }
+
+    public Task<string?> PickDataYamlAsync() => Task.FromResult(this.DataYamlPath);
 }

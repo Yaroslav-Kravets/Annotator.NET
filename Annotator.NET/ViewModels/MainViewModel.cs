@@ -15,11 +15,19 @@ using CommunityToolkit.Mvvm.Input;
 
 public partial class MainViewModel : ObservableObject
 {
+    private readonly ProjectHistory history;
     private IFileDialogService? dialogs;
     private IUserInteractionService? ui;
     private string? loadedBitmapPath;
+    private AnnotationProject? pendingBeforeEdit;
+    private bool restoring;
 
     public AnnotationProject Project { get; } = new();
+
+    public MainViewModel()
+    {
+        this.history = new ProjectHistory(this.Project);
+    }
 
     public ObservableCollection<ImageRowViewModel> ImageRows { get; } = new();
 
@@ -103,13 +111,149 @@ public partial class MainViewModel : ObservableObject
     partial void OnClassesDirtyChanged(bool value) =>
         this.SaveClassesCommand.NotifyCanExecuteChanged();
 
-    public void MarkProjectDirty() => this.IsDirty = true;
+    public void MarkProjectClean()
+    {
+        this.history.MarkProjectClean();
+        this.OnHistoryChanged();
+    }
 
-    public void MarkProjectClean() => this.IsDirty = false;
+    public void MarkClassesClean()
+    {
+        this.history.MarkClassesClean();
+        this.OnHistoryChanged();
+    }
 
-    public void MarkClassesDirty() => this.ClassesDirty = true;
+    public void BeginAnnotationEdit()
+    {
+        this.Project.Classes = this.Classes.ToList();
+        this.pendingBeforeEdit = ProjectStore.Clone(this.Project);
+    }
 
-    public void MarkClassesClean() => this.ClassesDirty = false;
+    public void CommitAnnotationEdit()
+    {
+        if (this.pendingBeforeEdit is null)
+        {
+            return;
+        }
+
+        this.Project.Classes = this.Classes.ToList();
+        this.history.CommitBeforeAndAfter(this.pendingBeforeEdit, this.Project);
+        this.pendingBeforeEdit = null;
+        this.OnHistoryChanged();
+    }
+
+    public void CancelAnnotationEdit() => this.pendingBeforeEdit = null;
+
+    private bool CanUndo() => this.history.CanUndo;
+
+    private bool CanRedo() => this.history.CanRedo;
+
+    private bool Edit(Action action)
+    {
+        if (this.history.IsSuppressed)
+        {
+            action();
+            return false;
+        }
+
+        this.history.BeginBatch();
+        var changed = false;
+        try
+        {
+            action();
+        }
+        finally
+        {
+            this.Project.Classes = this.Classes.ToList();
+            changed = this.history.EndBatch(this.Project);
+            this.OnHistoryChanged();
+        }
+
+        return changed;
+    }
+
+    private void OnHistoryChanged()
+    {
+        this.IsDirty = this.history.IsProjectDirty;
+        this.ClassesDirty = this.history.AreClassesDirty;
+        this.UndoCommand.NotifyCanExecuteChanged();
+        this.RedoCommand.NotifyCanExecuteChanged();
+    }
+
+    private void RestoreSnapshot(AnnotationProject snapshot)
+    {
+        var previousPaths = this.Project.Images
+            .Select(i => i.AbsolutePath)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var path = this.SelectedRow?.Item.AbsolutePath;
+        var annId = this.SelectedAnnotation?.Id;
+        this.restoring = true;
+        this.history.IsSuppressed = true;
+        try
+        {
+            this.Project.Classes.Clear();
+            this.Project.Classes.AddRange(snapshot.Classes);
+            this.Project.Images.Clear();
+            this.Project.Images.AddRange(snapshot.Images);
+            this.SyncCollections(ensureDefaultClass: false);
+            var restored = this.ImageRows.FirstOrDefault(r => !previousPaths.Contains(r.Item.AbsolutePath));
+            if (restored is not null)
+            {
+                this.SelectedRow = restored;
+            }
+            else if (path is not null)
+            {
+                var row = this.ImageRows.FirstOrDefault(r =>
+                    string.Equals(r.Item.AbsolutePath, path, StringComparison.OrdinalIgnoreCase));
+                if (row is not null)
+                {
+                    this.SelectedRow = row;
+                }
+            }
+
+            if (restored is null && annId is Guid id)
+            {
+                this.SelectedAnnotation = this.CurrentAnnotations.FirstOrDefault(a => a.Id == id);
+            }
+        }
+        finally
+        {
+            this.history.IsSuppressed = false;
+            this.restoring = false;
+        }
+
+        this.OnHistoryChanged();
+        this.NotifyImageCountCommands();
+    }
+
+    [RelayCommand(CanExecute = nameof(CanUndo))]
+    private void Undo()
+    {
+        var restored = this.history.TryUndo();
+        if (restored is { } step)
+        {
+            this.ApplyHistoryStep(step);
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanRedo))]
+    private void Redo()
+    {
+        var restored = this.history.TryRedo();
+        if (restored is { } step)
+        {
+            this.ApplyHistoryStep(step);
+        }
+    }
+
+    private void ApplyHistoryStep((AnnotationProject Project, bool RestoresProjectFilePath, string? ProjectFilePath) step)
+    {
+        this.RestoreSnapshot(step.Project);
+        if (step.RestoresProjectFilePath)
+        {
+            this.ProjectFilePath = step.ProjectFilePath;
+        }
+    }
 
     private bool CanSaveProject() => this.IsDirty;
 
@@ -187,14 +331,16 @@ public partial class MainViewModel : ObservableObject
             return;
         }
 
-        var idx = this.ImageRows.IndexOf(this.SelectedRow);
-        var item = this.SelectedRow.Item;
-        this.Project.Images.Remove(item);
-        this.ImageRows.Remove(this.SelectedRow);
-        this.SelectedRow = this.ImageRows.Count > 0
-            ? this.ImageRows[Math.Min(idx, this.ImageRows.Count - 1)]
-            : null;
-        this.MarkProjectDirty();
+        var row = this.SelectedRow;
+        var idx = this.ImageRows.IndexOf(row);
+        this.Edit(() =>
+        {
+            this.Project.Images.Remove(row.Item);
+            this.ImageRows.Remove(row);
+            this.SelectedRow = this.ImageRows.Count > 0
+                ? this.ImageRows[Math.Min(idx, this.ImageRows.Count - 1)]
+                : null;
+        });
         this.NotifyImageCountCommands();
         this.UpdateStatus();
     }
@@ -248,8 +394,6 @@ public partial class MainViewModel : ObservableObject
             var (loaded, validation) = ProjectStore.Load(path);
             this.ApplyProject(loaded, markProjectDirty: false);
             this.ProjectFilePath = path;
-            this.MarkProjectClean();
-            this.MarkClassesAfterProjectLoad();
             var msg = validation.Warnings.Count > 0
                 ? $"Loaded with {validation.Warnings.Count} warning(s)."
                 : $"Loaded {path}";
@@ -317,11 +461,11 @@ public partial class MainViewModel : ObservableObject
                     return;
                 }
 
-                this.ReplaceClasses(file.Classes);
+                this.Edit(() => this.ReplaceClasses(file.Classes));
             }
             else
             {
-                this.MergeClasses(file.Classes);
+                this.Edit(() => this.MergeClasses(file.Classes));
             }
 
             this.ClassesFilePath = path;
@@ -346,16 +490,17 @@ public partial class MainViewModel : ObservableObject
             return;
         }
 
-        this.SelectedClassItem.Name = this.EditClassName.Trim();
-        var idx = this.Classes.IndexOf(this.SelectedClassItem);
-        if (idx >= 0)
+        this.Edit(() =>
         {
-            this.Classes[idx] = this.SelectedClassItem;
-        }
+            this.SelectedClassItem.Name = this.EditClassName.Trim();
+            var idx = this.Classes.IndexOf(this.SelectedClassItem);
+            if (idx >= 0)
+            {
+                this.Classes[idx] = this.SelectedClassItem;
+            }
 
-        this.Project.Classes = this.Classes.ToList();
-        this.MarkProjectDirty();
-        this.MarkClassesDirty();
+            this.Project.Classes = this.Classes.ToList();
+        });
         this.ApplyClassRenameCommand.NotifyCanExecuteChanged();
     }
 
@@ -384,11 +529,12 @@ public partial class MainViewModel : ObservableObject
             return;
         }
 
-        this.Classes.Remove(this.SelectedClassItem);
-        this.Project.Classes = this.Classes.ToList();
-        this.MarkProjectDirty();
-        this.MarkClassesDirty();
-        this.EnsureDefaultClass();
+        this.Edit(() =>
+        {
+            this.Classes.Remove(this.SelectedClassItem);
+            this.Project.Classes = this.Classes.ToList();
+            this.EnsureDefaultClass();
+        });
         this.DeleteSelectedClassCommand.NotifyCanExecuteChanged();
         this.SaveClassesCommand.NotifyCanExecuteChanged();
     }
@@ -427,14 +573,23 @@ public partial class MainViewModel : ObservableObject
         }
 
         var imported = YoloImporter.ImportFromDataYaml(yaml);
-        this.ApplyProject(imported, markProjectDirty: true);
-        this.ProjectFilePath = null;
-        this.MarkClassesAfterProjectLoad();
+        var pathBefore = this.ProjectFilePath;
+        if (this.Edit(() => this.CopyProject(imported)))
+        {
+            this.ProjectFilePath = null;
+            this.history.TagImportReplacingProjectFile(pathBefore);
+        }
+
         this.StatusText = $"Imported {this.Project.Images.Count} images from {yaml}";
     }
 
     [RelayCommand]
     private void AddClass()
+    {
+        this.Edit(this.AddClassCore);
+    }
+
+    private void AddClassCore()
     {
         var nextId = this.Classes.Count == 0 ? 0 : this.Classes.Max(c => c.Id) + 1;
         var cls = new LabelClass { Id = nextId, Name = $"class{nextId}", ColorArgb = DefaultColors[nextId % DefaultColors.Length] };
@@ -442,8 +597,6 @@ public partial class MainViewModel : ObservableObject
         this.Project.Classes = this.Classes.ToList();
         this.SelectedClassId = cls.Id;
         this.SelectedClassItem = cls;
-        this.MarkProjectDirty();
-        this.MarkClassesDirty();
         this.DeleteSelectedClassCommand.NotifyCanExecuteChanged();
         this.SaveClassesCommand.NotifyCanExecuteChanged();
     }
@@ -488,10 +641,14 @@ public partial class MainViewModel : ObservableObject
             return;
         }
 
-        this.SelectedRow.Item.Annotations.Remove(this.SelectedAnnotation);
-        this.SelectedAnnotation = null;
-        this.RefreshCurrentAnnotations();
-        this.MarkProjectDirty();
+        var row = this.SelectedRow;
+        var annotation = this.SelectedAnnotation;
+        this.Edit(() =>
+        {
+            row.Item.Annotations.Remove(annotation);
+            this.SelectedAnnotation = null;
+            this.RefreshCurrentAnnotations();
+        });
     }
 
     public void CommitAnnotation(Annotation annotation)
@@ -501,10 +658,12 @@ public partial class MainViewModel : ObservableObject
             return;
         }
 
-        annotation.ClassId = this.SelectedClassId;
-        this.SelectedRow.Item.Annotations.Add(annotation);
-        this.RefreshCurrentAnnotations();
-        this.MarkProjectDirty();
+        this.Edit(() =>
+        {
+            annotation.ClassId = this.SelectedClassId;
+            this.SelectedRow.Item.Annotations.Add(annotation);
+            this.RefreshCurrentAnnotations();
+        });
     }
 
     public void SelectAnnotation(Annotation? annotation) => this.SelectedAnnotation = annotation;
@@ -521,34 +680,46 @@ public partial class MainViewModel : ObservableObject
             return;
         }
 
-        annotation.ClassId = classId;
-        this.SelectedClassId = classId;
-        this.SelectedClassItem = this.Classes.FirstOrDefault(c => c.Id == classId);
-        this.SelectedAnnotation = annotation;
-        this.MarkProjectDirty();
+        if (annotation.ClassId == classId)
+        {
+            this.SelectedClassId = classId;
+            this.SelectedClassItem = this.Classes.FirstOrDefault(c => c.Id == classId);
+            this.SelectedAnnotation = annotation;
+            return;
+        }
+
+        this.Edit(() =>
+        {
+            annotation.ClassId = classId;
+            this.SelectedClassId = classId;
+            this.SelectedClassItem = this.Classes.FirstOrDefault(c => c.Id == classId);
+            this.SelectedAnnotation = annotation;
+        });
     }
 
     private void ApplyProject(AnnotationProject loaded, bool markProjectDirty)
+    {
+        this.history.IsSuppressed = true;
+        try
+        {
+            this.CopyProject(loaded);
+        }
+        finally
+        {
+            this.history.IsSuppressed = false;
+        }
+
+        this.history.Reset(this.Project, projectClean: !markProjectDirty, classesClean: this.Classes.Count == 0);
+        this.OnHistoryChanged();
+    }
+
+    private void CopyProject(AnnotationProject loaded)
     {
         this.Project.Classes.Clear();
         this.Project.Classes.AddRange(loaded.Classes);
         this.Project.Images.Clear();
         this.Project.Images.AddRange(loaded.Images);
         this.SyncCollections();
-        if (markProjectDirty)
-        {
-            this.MarkProjectDirty();
-        }
-    }
-
-    private void MarkClassesAfterProjectLoad()
-    {
-        if (this.Classes.Count > 0)
-        {
-            this.MarkClassesDirty();
-        }
-
-        this.SaveClassesCommand.NotifyCanExecuteChanged();
     }
 
     private void MergeClasses(IEnumerable<LabelClass> incoming)
@@ -595,37 +766,39 @@ public partial class MainViewModel : ObservableObject
 
     internal void AddImages(IEnumerable<string> paths)
     {
-        this.EnsureDefaultClass();
         var added = 0;
-        foreach (var path in paths)
+        this.Edit(() =>
         {
-            if (this.Project.Images.Any(i => string.Equals(i.AbsolutePath, path, StringComparison.OrdinalIgnoreCase)))
+            this.EnsureDefaultClass();
+            foreach (var path in paths)
             {
-                continue;
+                if (this.Project.Images.Any(i => string.Equals(i.AbsolutePath, path, StringComparison.OrdinalIgnoreCase)))
+                {
+                    continue;
+                }
+
+                var item = new ImageItem { AbsolutePath = path };
+                this.Project.Images.Add(item);
+                this.ImageRows.Add(new ImageRowViewModel(item));
+                added++;
             }
 
-            var item = new ImageItem { AbsolutePath = path };
-            this.Project.Images.Add(item);
-            this.ImageRows.Add(new ImageRowViewModel(item));
-            added++;
-        }
+            if (added > 0 && this.SelectedRow is null && this.ImageRows.Count > 0)
+            {
+                this.SelectedRow = this.ImageRows[0];
+            }
+        });
 
         if (added > 0)
         {
-            this.MarkProjectDirty();
             this.NotifyImageCountCommands();
-        }
-
-        if (added > 0 && this.SelectedRow is null && this.ImageRows.Count > 0)
-        {
-            this.SelectedRow = this.ImageRows[0];
         }
 
         this.StatusText = added > 0 ? $"Added {added} images" : "No new images";
         this.UpdateStatus();
     }
 
-    private void SyncCollections()
+    private void SyncCollections(bool ensureDefaultClass = true)
     {
         this.Classes.Clear();
         foreach (var c in this.Project.Classes.OrderBy(c => c.Id))
@@ -640,7 +813,11 @@ public partial class MainViewModel : ObservableObject
         }
 
         this.SelectedRow = this.ImageRows.Count > 0 ? this.ImageRows[0] : null;
-        this.EnsureDefaultClass();
+        if (ensureDefaultClass)
+        {
+            this.EnsureDefaultClass();
+        }
+
         this.SelectedClassItem = this.Classes.FirstOrDefault(c => c.Id == this.SelectedClassId);
         this.EditClassName = this.SelectedClassItem?.Name ?? string.Empty;
         this.UpdateStatus();
@@ -703,6 +880,11 @@ public partial class MainViewModel : ObservableObject
 
     private void EnsureDefaultClass()
     {
+        if (this.restoring)
+        {
+            return;
+        }
+
         if (this.Classes.Count == 0)
         {
             this.AddClass();

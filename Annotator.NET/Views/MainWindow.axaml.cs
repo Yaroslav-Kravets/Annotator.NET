@@ -66,7 +66,9 @@ public partial class MainWindow : Window
                 vm.ChangeAnnotationClass(e.Annotation, e.NewClassId);
                 this.Canvas.InvalidateVisual();
             };
-            this.Canvas.AnnotationEdited += (_, _) => vm.MarkProjectDirty();
+            this.Canvas.AnnotationEditBeginning += (_, _) => vm.BeginAnnotationEdit();
+            this.Canvas.AnnotationEdited += (_, _) => vm.CommitAnnotationEdit();
+            this.Canvas.AnnotationEditCancelled += (_, _) => vm.CancelAnnotationEdit();
         }
     }
 
@@ -92,6 +94,42 @@ public partial class MainWindow : Window
             if (e.Key == Key.P)
             {
                 vm.CurrentTool = EditorTool.Polygon;
+            }
+        }
+
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Source is not TextBox)
+        {
+            if (e.Key == Key.Z && e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+            {
+                if (vm.RedoCommand.CanExecute(null))
+                {
+                    vm.RedoCommand.Execute(null);
+                }
+
+                e.Handled = true;
+                return;
+            }
+
+            if (e.Key == Key.Z)
+            {
+                if (vm.UndoCommand.CanExecute(null))
+                {
+                    vm.UndoCommand.Execute(null);
+                }
+
+                e.Handled = true;
+                return;
+            }
+
+            if (e.Key == Key.Y)
+            {
+                if (vm.RedoCommand.CanExecute(null))
+                {
+                    vm.RedoCommand.Execute(null);
+                }
+
+                e.Handled = true;
+                return;
             }
         }
 
