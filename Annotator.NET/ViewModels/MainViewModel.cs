@@ -47,6 +47,12 @@ public partial class MainViewModel : ObservableObject
     private string? projectFilePath;
     [ObservableProperty]
     private string? classesFilePath;
+    [ObservableProperty]
+    private bool isDirty;
+    [ObservableProperty]
+    private bool classesDirty;
+    [ObservableProperty]
+    private bool hasCurrentImage;
 
     public void AttachServices(IFileDialogService dialogs, IUserInteractionService ui)
     {
@@ -56,23 +62,77 @@ public partial class MainViewModel : ObservableObject
 
     partial void OnSelectedRowChanged(ImageRowViewModel? value)
     {
-        LoadCurrentImage();
-        RefreshCurrentAnnotations();
-        UpdateStatus();
+        this.SelectedAnnotation = null;
+        this.LoadCurrentImage();
+        this.RefreshCurrentAnnotations();
+        this.UpdateStatus();
     }
 
     partial void OnSelectedClassItemChanged(LabelClass? value)
     {
-        EditClassName = value?.Name ?? string.Empty;
+        this.EditClassName = value?.Name ?? string.Empty;
         if (value is not null)
-            SelectedClassId = value.Id;
+        {
+            this.SelectedClassId = value.Id;
+        }
+
+        this.DeleteSelectedClassCommand.NotifyCanExecuteChanged();
+        this.ApplyClassRenameCommand.NotifyCanExecuteChanged();
     }
 
     partial void OnSelectedClassIdChanged(int value)
     {
-        if (SelectedClassItem?.Id != value)
-            SelectedClassItem = Classes.FirstOrDefault(c => c.Id == value);
-        EnsureDefaultClass();
+        if (this.SelectedClassItem?.Id != value)
+        {
+            this.SelectedClassItem = this.Classes.FirstOrDefault(c => c.Id == value);
+        }
+
+        this.EnsureDefaultClass();
+    }
+
+    partial void OnSelectedAnnotationChanged(Annotation? value) =>
+        this.DeleteSelectedAnnotationCommand.NotifyCanExecuteChanged();
+
+    partial void OnEditClassNameChanged(string value) =>
+        this.ApplyClassRenameCommand.NotifyCanExecuteChanged();
+
+    partial void OnIsDirtyChanged(bool value) =>
+        this.SaveProjectCommand.NotifyCanExecuteChanged();
+
+    partial void OnClassesDirtyChanged(bool value) =>
+        this.SaveClassesCommand.NotifyCanExecuteChanged();
+
+    public void MarkProjectDirty() => this.IsDirty = true;
+
+    public void MarkProjectClean() => this.IsDirty = false;
+
+    public void MarkClassesDirty() => this.ClassesDirty = true;
+
+    public void MarkClassesClean() => this.ClassesDirty = false;
+
+    private bool CanSaveProject() => this.IsDirty;
+
+    private bool CanExportYolo() => this.Project.Images.Count > 0;
+
+    private bool CanSaveClasses() => this.ClassesDirty && this.Classes.Count > 0;
+
+    private bool CanApplyClassRename() =>
+        this.SelectedClassItem is not null
+        && !string.IsNullOrWhiteSpace(this.EditClassName)
+        && !string.Equals(this.EditClassName.Trim(), this.SelectedClassItem.Name, StringComparison.Ordinal);
+
+    private bool CanDeleteSelectedClass() =>
+        this.SelectedClassItem is not null && this.Classes.Count > 1;
+
+    private bool CanDeleteSelectedAnnotation() => this.SelectedAnnotation is not null;
+
+    private bool CanStepImage() => this.ImageRows.Count > 1;
+
+    private void NotifyImageCountCommands()
+    {
+        this.ExportYoloCommand.NotifyCanExecuteChanged();
+        this.PreviousImageCommand.NotifyCanExecuteChanged();
+        this.NextImageCommand.NotifyCanExecuteChanged();
     }
 
     [RelayCommand]
@@ -106,7 +166,7 @@ public partial class MainViewModel : ObservableObject
         }
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanSaveProject))]
     private async Task SaveProjectAsync()
     {
         if (this.dialogs is null)
@@ -119,6 +179,7 @@ public partial class MainViewModel : ObservableObject
         {
             ProjectStore.Save(this.Project, this.ProjectFilePath);
             this.StatusText = $"Saved {this.ProjectFilePath}";
+            this.MarkProjectClean();
             return;
         }
 
@@ -132,6 +193,7 @@ public partial class MainViewModel : ObservableObject
         ProjectStore.Save(this.Project, path);
         this.ProjectFilePath = path;
         this.StatusText = $"Saved {path}";
+        this.MarkProjectClean();
     }
 
     [RelayCommand]
@@ -151,8 +213,10 @@ public partial class MainViewModel : ObservableObject
         try
         {
             var (loaded, validation) = ProjectStore.Load(path);
-            this.ApplyProject(loaded);
+            this.ApplyProject(loaded, markProjectDirty: false);
             this.ProjectFilePath = path;
+            this.MarkProjectClean();
+            this.MarkClassesAfterProjectLoad();
             var msg = validation.Warnings.Count > 0
                 ? $"Loaded with {validation.Warnings.Count} warning(s)."
                 : $"Loaded {path}";
@@ -168,7 +232,7 @@ public partial class MainViewModel : ObservableObject
         }
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanSaveClasses))]
     private async Task SaveClassesAsync()
     {
         if (this.dialogs is null)
@@ -187,6 +251,7 @@ public partial class MainViewModel : ObservableObject
         ClassStore.Save(this.Classes, path);
         this.ClassesFilePath = path;
         this.StatusText = $"Saved classes to {path}";
+        this.MarkClassesClean();
     }
 
     [RelayCommand]
@@ -228,6 +293,7 @@ public partial class MainViewModel : ObservableObject
 
             this.ClassesFilePath = path;
             this.StatusText = $"Loaded classes from {path}";
+            this.MarkClassesClean();
             if (validation.Warnings.Count > 0)
             {
                 await this.ui.ShowValidationAsync("Load classes — warnings", validation);
@@ -239,7 +305,7 @@ public partial class MainViewModel : ObservableObject
         }
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanApplyClassRename))]
     private void ApplyClassRename()
     {
         if (this.SelectedClassItem is null || string.IsNullOrWhiteSpace(this.EditClassName))
@@ -255,9 +321,12 @@ public partial class MainViewModel : ObservableObject
         }
 
         this.Project.Classes = this.Classes.ToList();
+        this.MarkProjectDirty();
+        this.MarkClassesDirty();
+        this.ApplyClassRenameCommand.NotifyCanExecuteChanged();
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanDeleteSelectedClass))]
     private async Task DeleteSelectedClassAsync()
     {
         if (this.SelectedClassItem is null || this.ui is null)
@@ -284,10 +353,14 @@ public partial class MainViewModel : ObservableObject
 
         this.Classes.Remove(this.SelectedClassItem);
         this.Project.Classes = this.Classes.ToList();
+        this.MarkProjectDirty();
+        this.MarkClassesDirty();
         this.EnsureDefaultClass();
+        this.DeleteSelectedClassCommand.NotifyCanExecuteChanged();
+        this.SaveClassesCommand.NotifyCanExecuteChanged();
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanExportYolo))]
     private async Task ExportYoloAsync()
     {
         if (this.dialogs is null)
@@ -321,8 +394,9 @@ public partial class MainViewModel : ObservableObject
         }
 
         var imported = YoloImporter.ImportFromDataYaml(yaml);
-        this.ApplyProject(imported);
+        this.ApplyProject(imported, markProjectDirty: true);
         this.ProjectFilePath = null;
+        this.MarkClassesAfterProjectLoad();
         this.StatusText = $"Imported {this.Project.Images.Count} images from {yaml}";
     }
 
@@ -335,9 +409,13 @@ public partial class MainViewModel : ObservableObject
         this.Project.Classes = this.Classes.ToList();
         this.SelectedClassId = cls.Id;
         this.SelectedClassItem = cls;
+        this.MarkProjectDirty();
+        this.MarkClassesDirty();
+        this.DeleteSelectedClassCommand.NotifyCanExecuteChanged();
+        this.SaveClassesCommand.NotifyCanExecuteChanged();
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanStepImage))]
     private void PreviousImage()
     {
         if (this.ImageRows.Count == 0)
@@ -349,7 +427,7 @@ public partial class MainViewModel : ObservableObject
         this.SelectedRow = this.ImageRows[(idx - 1 + this.ImageRows.Count) % this.ImageRows.Count];
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanStepImage))]
     private void NextImage()
     {
         if (this.ImageRows.Count == 0)
@@ -361,19 +439,11 @@ public partial class MainViewModel : ObservableObject
         this.SelectedRow = this.ImageRows[(idx + 1) % this.ImageRows.Count];
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanDeleteSelectedAnnotation))]
     private async Task DeleteSelectedAnnotationAsync()
     {
-        if (this.ui is null)
+        if (this.ui is null || this.SelectedRow is null || this.SelectedAnnotation is null)
         {
-            return;
-        }
-
-        if (this.SelectedRow is null || this.SelectedAnnotation is null)
-        {
-            var vr = new ValidationResult();
-            vr.AddError("Select an annotation to delete.");
-            await this.ui.ShowValidationAsync("Delete annotation", vr);
             return;
         }
 
@@ -388,6 +458,7 @@ public partial class MainViewModel : ObservableObject
         this.SelectedRow.Item.Annotations.Remove(this.SelectedAnnotation);
         this.SelectedAnnotation = null;
         this.RefreshCurrentAnnotations();
+        this.MarkProjectDirty();
     }
 
     public void CommitAnnotation(Annotation annotation)
@@ -400,6 +471,7 @@ public partial class MainViewModel : ObservableObject
         annotation.ClassId = this.SelectedClassId;
         this.SelectedRow.Item.Annotations.Add(annotation);
         this.RefreshCurrentAnnotations();
+        this.MarkProjectDirty();
     }
 
     public void SelectAnnotation(Annotation? annotation) => this.SelectedAnnotation = annotation;
@@ -420,15 +492,30 @@ public partial class MainViewModel : ObservableObject
         this.SelectedClassId = classId;
         this.SelectedClassItem = this.Classes.FirstOrDefault(c => c.Id == classId);
         this.SelectedAnnotation = annotation;
+        this.MarkProjectDirty();
     }
 
-    private void ApplyProject(AnnotationProject loaded)
+    private void ApplyProject(AnnotationProject loaded, bool markProjectDirty)
     {
         this.Project.Classes.Clear();
         this.Project.Classes.AddRange(loaded.Classes);
         this.Project.Images.Clear();
         this.Project.Images.AddRange(loaded.Images);
         this.SyncCollections();
+        if (markProjectDirty)
+        {
+            this.MarkProjectDirty();
+        }
+    }
+
+    private void MarkClassesAfterProjectLoad()
+    {
+        if (this.Classes.Count > 0)
+        {
+            this.MarkClassesDirty();
+        }
+
+        this.SaveClassesCommand.NotifyCanExecuteChanged();
     }
 
     private void MergeClasses(IEnumerable<LabelClass> incoming)
@@ -449,6 +536,8 @@ public partial class MainViewModel : ObservableObject
 
         this.Project.Classes = this.Classes.ToList();
         this.SelectedClassItem = this.Classes.FirstOrDefault(c => c.Id == this.SelectedClassId);
+        this.DeleteSelectedClassCommand.NotifyCanExecuteChanged();
+        this.SaveClassesCommand.NotifyCanExecuteChanged();
     }
 
     private void ReplaceClasses(IEnumerable<LabelClass> incoming)
@@ -461,6 +550,8 @@ public partial class MainViewModel : ObservableObject
 
         this.Project.Classes = this.Classes.ToList();
         this.EnsureDefaultClass();
+        this.DeleteSelectedClassCommand.NotifyCanExecuteChanged();
+        this.SaveClassesCommand.NotifyCanExecuteChanged();
     }
 
     private bool CanReplaceClasses(List<LabelClass> incoming)
@@ -469,7 +560,7 @@ public partial class MainViewModel : ObservableObject
         return this.Project.Images.SelectMany(i => i.Annotations).All(a => ids.Contains(a.ClassId));
     }
 
-    private void AddImages(IEnumerable<string> paths)
+    internal void AddImages(IEnumerable<string> paths)
     {
         this.EnsureDefaultClass();
         var added = 0;
@@ -484,6 +575,12 @@ public partial class MainViewModel : ObservableObject
             this.Project.Images.Add(item);
             this.ImageRows.Add(new ImageRowViewModel(item));
             added++;
+        }
+
+        if (added > 0)
+        {
+            this.MarkProjectDirty();
+            this.NotifyImageCountCommands();
         }
 
         if (added > 0 && this.SelectedRow is null && this.ImageRows.Count > 0)
@@ -514,6 +611,9 @@ public partial class MainViewModel : ObservableObject
         this.SelectedClassItem = this.Classes.FirstOrDefault(c => c.Id == this.SelectedClassId);
         this.EditClassName = this.SelectedClassItem?.Name ?? string.Empty;
         this.UpdateStatus();
+        this.NotifyImageCountCommands();
+        this.DeleteSelectedClassCommand.NotifyCanExecuteChanged();
+        this.SaveClassesCommand.NotifyCanExecuteChanged();
     }
 
     private void LoadCurrentImage()
@@ -530,6 +630,7 @@ public partial class MainViewModel : ObservableObject
         this.CurrentBitmap?.Dispose();
         this.CurrentBitmap = null;
         this.loadedBitmapPath = null;
+        this.HasCurrentImage = false;
         if (path is null || !File.Exists(path))
         {
             return;
@@ -538,6 +639,7 @@ public partial class MainViewModel : ObservableObject
         using var stream = File.OpenRead(path);
         this.CurrentBitmap = new Bitmap(stream);
         this.loadedBitmapPath = path;
+        this.HasCurrentImage = true;
     }
 
     private void RefreshCurrentAnnotations()

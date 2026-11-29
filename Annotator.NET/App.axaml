@@ -32,5 +32,8 @@
       <Setter Property="Opacity" Value="1" />
       <Setter Property="Background" Value="{DynamicResource SystemControlHighlightListMediumBrush}" />
     </Style>
+    <Style Selector="Button.toolbar-icon:disabled, ToggleButton.toolbar-icon:disabled">
+      <Setter Property="Opacity" Value="0.35" />
+    </Style>
   </Application.Styles>
 </Application>

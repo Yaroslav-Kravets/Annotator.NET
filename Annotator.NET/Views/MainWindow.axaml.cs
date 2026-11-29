@@ -50,6 +50,7 @@ public partial class MainWindow : Window
                 vm.ChangeAnnotationClass(e.Annotation, e.NewClassId);
                 this.Canvas.InvalidateVisual();
             };
+            this.Canvas.AnnotationEdited += (_, _) => vm.MarkProjectDirty();
         }
     }
 
@@ -60,19 +61,22 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (e.Key == Key.V)
+        if (vm.HasCurrentImage)
         {
-            vm.CurrentTool = EditorTool.Select;
-        }
+            if (e.Key == Key.V)
+            {
+                vm.CurrentTool = EditorTool.Select;
+            }
 
-        if (e.Key == Key.B)
-        {
-            vm.CurrentTool = EditorTool.Box;
-        }
+            if (e.Key == Key.B)
+            {
+                vm.CurrentTool = EditorTool.Box;
+            }
 
-        if (e.Key == Key.P)
-        {
-            vm.CurrentTool = EditorTool.Polygon;
+            if (e.Key == Key.P)
+            {
+                vm.CurrentTool = EditorTool.Polygon;
+            }
         }
 
         if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.S)

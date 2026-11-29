@@ -8,7 +8,7 @@ Desktop image annotator for YOLO object detection (boxes) and segmentation (poly
 2. **Open folder** — add every image in a single folder (no subfolders).
 3. Pick an image from the list on the left. The status bar shows `current / total`.
 
-The **toolbar** under the menu uses **icons**; hover an icon for its action and **keyboard shortcut** (where one exists).
+The **toolbar** under the menu uses **icons**; hover an icon for its action and **keyboard shortcut** (where one exists). Grayed-out icons and menu items are unavailable until their condition is met (for example, nothing to save yet, or no annotation selected).
 
 ## Classes (labels)
 
@@ -16,11 +16,11 @@ The **toolbar** under the menu uses **icons**; hover an icon for its action and 
 
 **Add a class:** click the **+** icon on the toolbar (tooltip: Add class). A new id and name (`class0`, `class1`, …) are created and selected.
 
-**Rename a class:** select it, edit **Class name** on the right, click **Apply name**.
+**Rename a class:** select it, edit **Class name** on the right, click **Apply name** (unavailable until the name differs from the current one).
 
-**Delete a class:** select it, click **Delete class**. Blocked with a message if any annotation still uses that class; otherwise a **Yes/No** confirmation runs before removal.
+**Delete a class:** select it, click **Delete class** (unavailable when only one class remains). Blocked with a message if any annotation still uses that class; otherwise a **Yes/No** confirmation runs before removal.
 
-**Save classes:** menu **Classes → Save classes…** — any file name ending in `.annotator-classes.json`.
+**Save classes:** menu **Classes → Save classes…** — any file name ending in `.annotator-classes.json` (unavailable until classes have changed since the last successful save or load).
 
 **Load classes:** **Classes → Load classes…** — the app validates the file, then asks **Replace** (all classes) or **Merge** (same ids updated, new ids added). Replace is blocked if any annotation still uses a class id that would disappear.
 
@@ -28,17 +28,17 @@ The **toolbar** under the menu uses **icons**; hover an icon for its action and 
 
 | Tool | Shortcut | Action |
 |------|----------|--------|
-| Select | V | Click to select; drag body to move; drag corner handles to resize a box or move polygon vertices |
-| Box | B | Drag a rectangle |
-| Polygon | P | Preview next edge with a dashed line; click vertices; when the pointer is near the first point it highlights amber—click to close, **double-click**, or press **Enter**; **Esc** cancels |
+| Select | V | Click to select; drag body to move; drag corner handles to resize a box or move polygon vertices (unavailable until an image is loaded) |
+| Box | B | Drag a rectangle (unavailable until an image is loaded) |
+| Polygon | P | Preview next edge with a dashed line; click vertices; when the pointer is near the first point it highlights amber—click to close, **double-click**, or press **Enter**; **Esc** cancels (unavailable until an image is loaded) |
 
 **Right-click** a box or polygon (any tool) to change its class; the menu shows a check on the annotation’s current class. Choosing a class also updates the toolbar class for new shapes. After drawing a box or closing a polygon, the same class menu opens automatically (last-selected class checked).
 
-**Delete ann.** (**Delete** key) asks **Yes/No** to remove the selected annotation; if none is selected, an error message is shown.
+**Delete ann.** (**Delete** key) asks **Yes/No** to remove the selected annotation. The toolbar icon and shortcut are unavailable when no annotation is selected on the current image.
 
 ## Project files
 
-**Save project** / **Load project** — any name with extension **`.annotator.json`**.
+**Save project** / **Load project** — any name with extension **`.annotator.json`**. **Save project** is unavailable until something in the project has changed since the last successful save or load.
 
 On load, the app validates JSON, version, classes, and annotations. Invalid files are rejected with an error list; your current session is kept.
 
@@ -46,14 +46,14 @@ Warnings (e.g. missing image files on disk) may be shown but loading still succe
 
 ## YOLO export and import
 
-**Export YOLO** creates `detect/` and `segment/` folders with standard `data.yaml`, `images/train`, and `labels/train` (all project images; `val` in `data.yaml` points at the same train folder).
+**Export YOLO** creates `detect/` and `segment/` folders with standard `data.yaml`, `images/train`, and `labels/train` (all project images; `val` in `data.yaml` points at the same train folder). Unavailable until at least one image is in the project (a saved or loaded project with images can still be exported without further edits).
 
 **Import YOLO** reads a `data.yaml` and label files into the project.
 
 ## Keyboard shortcuts
 
 - **Ctrl+S** — Save project
-- **← / →** — Previous / next image
+- **← / →** — Previous / next image (unavailable with fewer than two images)
 - **V / B / P** — Select / Box / Polygon
 - **Delete** — Delete selected annotation
 - **Mouse wheel** — Zoom in or out at the pointer (0.25×–32×; 1× fits the window)

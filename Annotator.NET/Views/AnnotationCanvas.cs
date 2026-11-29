@@ -52,6 +52,8 @@ public class AnnotationCanvas : Control
 
     public event EventHandler? ViewTransformChanged;
 
+    public event EventHandler<Annotation>? AnnotationEdited;
+
     private readonly List<Point> polygonDraft = new();
     private Rect imageRect;
     private Point? dragStart;
@@ -64,6 +66,7 @@ public class AnnotationCanvas : Control
     private int editHandleIndex = -1;
     private Annotation? editTarget;
     private NormalizedBox? editStartBox;
+    private List<double>? editStartPolygon;
     private bool polygonSuppressPressUntilRelease;
     private double zoom = FitZoom;
     private double panX;
@@ -269,6 +272,7 @@ public class AnnotationCanvas : Control
             this.editTarget = null;
             this.editHandleIndex = -1;
             this.editStartBox = null;
+            this.editStartPolygon = null;
             this.moving = null;
             this.moveStartPolygon = null;
             this.moveStartBox = null;
@@ -288,6 +292,10 @@ public class AnnotationCanvas : Control
                         Width = handleAnn.Box.Width,
                         Height = handleAnn.Box.Height,
                     };
+                }
+                else if (handleAnn.Kind == AnnotationKind.Polygon)
+                {
+                    this.editStartPolygon = handleAnn.PolygonPoints.ToList();
                 }
             }
             else
@@ -456,6 +464,10 @@ public class AnnotationCanvas : Control
                 this.PublishNewAnnotation(ann);
             }
         }
+        else
+        {
+            this.NotifyAnnotationGeometryEdited();
+        }
 
         this.dragStart = null;
         this.dragCurrent = null;
@@ -465,6 +477,7 @@ public class AnnotationCanvas : Control
         this.editTarget = null;
         this.editHandleIndex = -1;
         this.editStartBox = null;
+        this.editStartPolygon = null;
     }
 
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
@@ -789,6 +802,71 @@ public class AnnotationCanvas : Control
         }
 
         return points;
+    }
+
+    private void NotifyAnnotationGeometryEdited()
+    {
+        if (this.Tool != EditorTool.Select)
+        {
+            return;
+        }
+
+        if (this.moving is not null)
+        {
+            if (this.moving.Kind == AnnotationKind.Box
+                && this.moving.Box is not null
+                && this.moveStartBox is not null
+                && !BoxesEqual(this.moving.Box, this.moveStartBox))
+            {
+                this.AnnotationEdited?.Invoke(this, this.moving);
+            }
+            else if (this.moving.Kind == AnnotationKind.Polygon
+                     && this.moveStartPolygon is not null
+                     && !PointsEqual(this.moving.PolygonPoints, this.moveStartPolygon))
+            {
+                this.AnnotationEdited?.Invoke(this, this.moving);
+            }
+        }
+        else if (this.editTarget is not null)
+        {
+            if (this.editTarget.Kind == AnnotationKind.Box
+                && this.editTarget.Box is not null
+                && this.editStartBox is not null
+                && !BoxesEqual(this.editTarget.Box, this.editStartBox))
+            {
+                this.AnnotationEdited?.Invoke(this, this.editTarget);
+            }
+            else if (this.editTarget.Kind == AnnotationKind.Polygon
+                     && this.editStartPolygon is not null
+                     && !PointsEqual(this.editTarget.PolygonPoints, this.editStartPolygon))
+            {
+                this.AnnotationEdited?.Invoke(this, this.editTarget);
+            }
+        }
+    }
+
+    private static bool BoxesEqual(NormalizedBox a, NormalizedBox b) =>
+        Math.Abs(a.X - b.X) < 1e-9
+        && Math.Abs(a.Y - b.Y) < 1e-9
+        && Math.Abs(a.Width - b.Width) < 1e-9
+        && Math.Abs(a.Height - b.Height) < 1e-9;
+
+    private static bool PointsEqual(IReadOnlyList<double> a, IReadOnlyList<double> b)
+    {
+        if (a.Count != b.Count)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < a.Count; i++)
+        {
+            if (Math.Abs(a[i] - b[i]) >= 1e-9)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static void ApplyBoxCornerDrag(NormalizedBox box, NormalizedBox start, int corner, Point norm)
