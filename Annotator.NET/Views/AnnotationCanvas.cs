@@ -13,6 +13,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 
 public class AnnotationCanvas : Control
 {
@@ -76,6 +77,9 @@ public class AnnotationCanvas : Control
     private List<double>? editStartPolygon;
     private bool polygonSuppressPressUntilRelease;
     private bool geometryEditPending;
+    private DispatcherTimer? marchingAnts;
+    private bool marchingAntsRunning;
+    private double marchingAntOffset;
     private double zoom = FitZoom;
     private double panX;
     private double panY;
@@ -498,6 +502,7 @@ public class AnnotationCanvas : Control
         this.editHandleIndex = -1;
         this.editStartBox = null;
         this.editStartPolygon = null;
+        this.InvalidateVisual();
     }
 
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
@@ -554,6 +559,10 @@ public class AnnotationCanvas : Control
 
     public override void Render(DrawingContext context)
     {
+        var previewActive = (this.Tool == EditorTool.Box && this.dragStart is not null)
+            || (this.Tool == EditorTool.Polygon && this.polygonDraft.Count > 0);
+        this.SyncMarchingAnts(previewActive);
+
         base.Render(context);
         using (context.PushClip(new Rect(this.Bounds.Size)))
         {
@@ -640,22 +649,23 @@ public class AnnotationCanvas : Control
         }
 
         var rect = new Rect(x, y, w, h);
-        var dashedPen = new Pen(Brushes.White, 1, dashStyle: new DashStyle(new[] { 4.0, 4.0 }, 0));
-        ctx.DrawRectangle(SemiTransparentFill(Brushes.White), dashedPen, rect);
+        ctx.DrawRectangle(SemiTransparentFill(Brushes.White), null, rect);
+        this.DrawContrastDashes(ctx, pen => ctx.DrawRectangle(null, pen, rect));
 
+        var outline = new Pen(Brushes.Black, 1);
         foreach (var corner in new[] { new Point(x, y), new Point(x + w, y), new Point(x + w, y + h), new Point(x, y + h) })
         {
-            ctx.DrawEllipse(Brushes.White, null, corner, 4, 4);
+            ctx.DrawEllipse(Brushes.White, outline, corner, 4, 4);
         }
     }
 
     private void DrawDraftPolygon(DrawingContext ctx)
     {
-        var pen = new Pen(Brushes.White, 2);
-        var dashedPen = new Pen(Brushes.White, 1, dashStyle: new DashStyle(new[] { 4.0, 4.0 }, 0));
         for (var i = 0; i < this.polygonDraft.Count - 1; i++)
         {
-            ctx.DrawLine(pen, this.polygonDraft[i], this.polygonDraft[i + 1]);
+            var start = this.polygonDraft[i];
+            var end = this.polygonDraft[i + 1];
+            this.DrawContrastDashes(ctx, pen => ctx.DrawLine(pen, start, end));
         }
 
         var nearFirst = this.polygonCursor is { } hover &&
@@ -672,7 +682,7 @@ public class AnnotationCanvas : Control
             }
             else
             {
-                ctx.DrawEllipse(Brushes.White, null, pt, 4, 4);
+                ctx.DrawEllipse(Brushes.White, new Pen(Brushes.Black, 1), pt, 4, 4);
             }
         }
 
@@ -683,16 +693,54 @@ public class AnnotationCanvas : Control
 
         if (this.polygonDraft.Count == 0)
         {
-            ctx.DrawEllipse(Brushes.White, null, cursor, 4, 4);
+            ctx.DrawEllipse(Brushes.White, new Pen(Brushes.Black, 1), cursor, 4, 4);
             return;
         }
 
-        ctx.DrawLine(dashedPen, this.polygonDraft[^1], cursor);
+        var last = this.polygonDraft[^1];
+        this.DrawContrastDashes(ctx, pen => ctx.DrawLine(pen, last, cursor));
 
         if (nearFirst)
         {
-            ctx.DrawLine(dashedPen, cursor, this.polygonDraft[0]);
+            var first = this.polygonDraft[0];
+            this.DrawContrastDashes(ctx, pen => ctx.DrawLine(pen, cursor, first));
         }
+    }
+
+    private void DrawContrastDashes(DrawingContext ctx, Action<Pen> draw)
+    {
+        var black = new Pen(Brushes.Black, 1, dashStyle: new DashStyle(new[] { 4.0, 4.0 }, this.marchingAntOffset));
+        var white = new Pen(Brushes.White, 1, dashStyle: new DashStyle(new[] { 4.0, 4.0 }, this.marchingAntOffset + 4));
+        draw(black);
+        draw(white);
+    }
+
+    private void SyncMarchingAnts(bool active)
+    {
+        if (!active)
+        {
+            this.marchingAnts?.Stop();
+            this.marchingAntsRunning = false;
+            return;
+        }
+
+        if (this.marchingAntsRunning)
+        {
+            return;
+        }
+
+        if (this.marchingAnts is null)
+        {
+            this.marchingAnts = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
+            this.marchingAnts.Tick += (_, _) =>
+            {
+                this.marchingAntOffset = (this.marchingAntOffset + 1) % 8;
+                this.InvalidateVisual();
+            };
+        }
+
+        this.marchingAnts.Start();
+        this.marchingAntsRunning = true;
     }
 
     private static bool IsWithinCloseSnap(Point a, Point b)
