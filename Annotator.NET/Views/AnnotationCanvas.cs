@@ -58,7 +58,10 @@ public class AnnotationCanvas : Control
 
     public event EventHandler? AnnotationEditCancelled;
 
+    public event EventHandler? OpenPolygonChanged;
+
     private readonly List<Point> polygonDraft = new();
+    private bool openPolygonNotified;
     private Rect imageRect;
     private Point? dragStart;
     private Point? dragCurrent;
@@ -141,6 +144,8 @@ public class AnnotationCanvas : Control
     }
 
     public double Zoom => this.zoom;
+
+    public bool HasOpenPolygon => this.polygonDraft.Count > 0;
 
     public double HorizontalExtent => this.MeasuredExtent(horizontal: true);
 
@@ -368,6 +373,7 @@ public class AnnotationCanvas : Control
             }
 
             this.polygonDraft.Add(p);
+            this.NotifyOpenPolygonChanged();
             this.InvalidateVisual();
         }
     }
@@ -515,6 +521,7 @@ public class AnnotationCanvas : Control
             this.polygonCursor = null;
             this.dragStart = null;
             this.dragCurrent = null;
+            this.NotifyOpenPolygonChanged();
             this.InvalidateVisual();
         }
     }
@@ -741,8 +748,21 @@ public class AnnotationCanvas : Control
         var ann = new Annotation { ClassId = this.ClassId, Kind = AnnotationKind.Polygon, PolygonPoints = pts };
         this.polygonDraft.Clear();
         this.polygonCursor = null;
+        this.NotifyOpenPolygonChanged();
         this.PublishNewAnnotation(ann);
         this.InvalidateVisual();
+    }
+
+    private void NotifyOpenPolygonChanged()
+    {
+        var open = this.polygonDraft.Count > 0;
+        if (open == this.openPolygonNotified)
+        {
+            return;
+        }
+
+        this.openPolygonNotified = open;
+        this.OpenPolygonChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private void PublishNewAnnotation(Annotation ann)

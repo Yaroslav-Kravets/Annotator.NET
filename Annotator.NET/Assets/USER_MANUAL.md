@@ -34,6 +34,8 @@ The **toolbar** under the menu uses **icons**; hover an icon for its action and 
 | Box | B | Drag a rectangle (unavailable until an image is loaded) |
 | Polygon | P | Preview next edge with a dashed line; click vertices; a polygon needs at least 3 points. When the pointer is near the first point it highlights amber—click to close, **double-click**, or press **Enter**. A double-click does not close the polygon before the third point; **Esc** cancels (unavailable until an image is loaded) |
 
+While a polygon is unfinished, the top menu and the whole toolbar, including the class list and add class, are unavailable until it is finished with **Enter** or cancelled with **Esc**.
+
 **Right-click** a box or polygon (any tool) to change its class; the menu shows a check on the annotation’s current class. Choosing a class also updates the toolbar class for new shapes. After drawing a box or closing a polygon, the same class menu opens automatically (last-selected class checked).
 
 **Delete ann.** (**Delete** key) asks **Yes/No** to remove the selected annotation. The toolbar icon and shortcut are unavailable when no annotation is selected on the current image.

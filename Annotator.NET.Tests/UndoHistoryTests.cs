@@ -248,6 +248,62 @@ public class UndoHistoryTests
         Assert.Single(vm.SelectedRow!.Item.Annotations);
     }
 
+    [AvaloniaFact]
+    public void Blocked_image_switch_keeps_the_current_image()
+    {
+        var first = WriteTempPng();
+        var second = WriteTempPng();
+        var vm = new MainViewModel();
+        vm.AddImages(new[] { first, second });
+        Assert.Equal(first, vm.SelectedRow!.Item.AbsolutePath);
+
+        vm.AllowImageSwitch = () => false;
+        vm.SelectedRow = vm.ImageRows[1];
+        Assert.Equal(first, vm.SelectedRow.Item.AbsolutePath);
+        Assert.Contains("Enter", vm.StatusText, StringComparison.Ordinal);
+
+        var sameImage = new ImageRowViewModel(vm.SelectedRow.Item);
+        vm.SelectedRow = sameImage;
+        Assert.Same(sameImage, vm.SelectedRow);
+
+        vm.AllowImageSwitch = () => true;
+        vm.SelectedRow = vm.ImageRows[1];
+        Assert.Equal(second, vm.SelectedRow.Item.AbsolutePath);
+    }
+
+    [AvaloniaFact]
+    public void Blocked_undo_does_not_change_the_project()
+    {
+        var imagePath = WriteTempPng();
+        var vm = new MainViewModel();
+        vm.AddImages(new[] { imagePath });
+        vm.AddClassCommand.Execute(null);
+        Assert.Equal(2, vm.Classes.Count);
+
+        vm.AllowImageSwitch = () => false;
+        Assert.False(vm.CanSwitchImage);
+        Assert.False(vm.UndoCommand.CanExecute(null));
+        Assert.False(vm.LoadProjectCommand.CanExecute(null));
+        Assert.False(vm.ImportYoloCommand.CanExecute(null));
+        Assert.False(vm.OpenFilesCommand.CanExecute(null));
+        Assert.False(vm.SaveProjectCommand.CanExecute(null));
+        Assert.False(vm.ExportYoloCommand.CanExecute(null));
+        Assert.False(vm.AddClassCommand.CanExecute(null));
+
+        vm.UndoCommand.Execute(null);
+        Assert.Equal(2, vm.Classes.Count);
+
+        vm.AllowImageSwitch = () => true;
+        Assert.True(vm.CanSwitchImage);
+        Assert.True(vm.UndoCommand.CanExecute(null));
+        Assert.True(vm.LoadProjectCommand.CanExecute(null));
+        Assert.True(vm.ImportYoloCommand.CanExecute(null));
+        Assert.True(vm.OpenFilesCommand.CanExecute(null));
+        Assert.True(vm.SaveProjectCommand.CanExecute(null));
+        Assert.True(vm.ExportYoloCommand.CanExecute(null));
+        Assert.True(vm.AddClassCommand.CanExecute(null));
+    }
+
     private static string WriteTempPng()
     {
         var path = Path.Combine(Path.GetTempPath(), $"annotator-undo-{Guid.NewGuid():N}.png");

@@ -8,7 +8,7 @@
         Width="1200" Height="800">
   <DockPanel>
     <Menu DockPanel.Dock="Top">
-      <MenuItem Header="File">
+      <MenuItem Header="File" IsEnabled="{Binding CanSwitchImage}">
         <MenuItem Header="Open files..." Command="{Binding OpenFilesCommand}" />
         <MenuItem Header="Open folder..." Command="{Binding OpenFolderCommand}" />
         <Separator />
@@ -18,15 +18,15 @@
         <MenuItem Header="Export YOLO..." Command="{Binding ExportYoloCommand}" />
         <MenuItem Header="Import YOLO data.yaml..." Command="{Binding ImportYoloCommand}" />
       </MenuItem>
-      <MenuItem Header="Edit">
+      <MenuItem Header="Edit" IsEnabled="{Binding CanSwitchImage}">
         <MenuItem Header="Undo" Command="{Binding UndoCommand}" InputGesture="Ctrl+Z" />
         <MenuItem Header="Redo" Command="{Binding RedoCommand}" InputGesture="Ctrl+Y" />
       </MenuItem>
-      <MenuItem Header="Classes">
+      <MenuItem Header="Classes" IsEnabled="{Binding CanSwitchImage}">
         <MenuItem Header="Save classes..." Command="{Binding SaveClassesCommand}" />
         <MenuItem Header="Load classes..." Command="{Binding LoadClassesCommand}" />
       </MenuItem>
-      <MenuItem Header="Help">
+      <MenuItem Header="Help" IsEnabled="{Binding CanSwitchImage}">
         <MenuItem Header="User manual..." Command="{Binding ShowManualCommand}" InputGesture="F1" />
       </MenuItem>
     </Menu>
@@ -37,7 +37,7 @@
       <TextBlock x:Name="ZoomLabel" Grid.Column="2" MinWidth="52" Margin="8,0,0,0" VerticalAlignment="Center" Text="1×" />
     </Grid>
     <Grid ColumnDefinitions="260,*,280" Margin="8">
-      <ListBox x:Name="ImageList" Grid.Column="0" ItemsSource="{Binding ImageRows}" SelectedItem="{Binding SelectedRow}">
+      <ListBox x:Name="ImageList" Grid.Column="0" ItemsSource="{Binding ImageRows}" SelectedItem="{Binding SelectedRow}" IsEnabled="{Binding CanSwitchImage}">
         <ListBox.ItemTemplate>
           <DataTemplate>
             <TextBlock Text="{Binding Display}" />

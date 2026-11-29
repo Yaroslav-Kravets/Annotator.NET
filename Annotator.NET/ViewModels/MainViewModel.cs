@@ -15,12 +15,16 @@ using CommunityToolkit.Mvvm.Input;
 
 public partial class MainViewModel : ObservableObject
 {
+    private const string ImageSwitchBlockedMessage =
+        "Finish the polygon with Enter, or cancel it with Esc, before switching images.";
+
     private readonly ProjectHistory history;
     private IFileDialogService? dialogs;
     private IUserInteractionService? ui;
     private string? loadedBitmapPath;
     private AnnotationProject? pendingBeforeEdit;
     private bool restoring;
+    private ImageRowViewModel? selectedRow;
 
     public AnnotationProject Project { get; } = new();
 
@@ -35,8 +39,30 @@ public partial class MainViewModel : ObservableObject
 
     public ObservableCollection<Annotation> CurrentAnnotations { get; } = new();
 
-    [ObservableProperty]
-    private ImageRowViewModel? selectedRow;
+    public Func<bool>? AllowImageSwitch { get; set; }
+
+    public ImageRowViewModel? SelectedRow
+    {
+        get => this.selectedRow;
+        set
+        {
+            if (EqualityComparer<ImageRowViewModel?>.Default.Equals(this.selectedRow, value))
+            {
+                return;
+            }
+
+            if (this.WouldLeaveImage(value) && !this.CanLeaveImage())
+            {
+                this.RejectImageSwitch();
+                return;
+            }
+
+            this.selectedRow = value;
+            this.OnPropertyChanged(nameof(this.SelectedRow));
+            this.HandleSelectedRowChanged();
+        }
+    }
+
     [ObservableProperty]
     private Bitmap? currentBitmap;
     [ObservableProperty]
@@ -68,13 +94,60 @@ public partial class MainViewModel : ObservableObject
         this.ui = ui;
     }
 
-    partial void OnSelectedRowChanged(ImageRowViewModel? value)
+    private void HandleSelectedRowChanged()
     {
         this.SelectedAnnotation = null;
         this.LoadCurrentImage();
         this.RefreshCurrentAnnotations();
         this.UpdateStatus();
         this.RemoveSelectedImageCommand.NotifyCanExecuteChanged();
+    }
+
+    public bool CanSwitchImage => this.CanLeaveImage();
+
+    public bool CanUseDrawingTool => this.HasCurrentImage && this.CanLeaveImage();
+
+    public void RefreshImageSwitchLock()
+    {
+        this.OnPropertyChanged(nameof(this.CanSwitchImage));
+        this.OnPropertyChanged(nameof(this.CanUseDrawingTool));
+        this.UndoCommand.NotifyCanExecuteChanged();
+        this.RedoCommand.NotifyCanExecuteChanged();
+        this.PreviousImageCommand.NotifyCanExecuteChanged();
+        this.NextImageCommand.NotifyCanExecuteChanged();
+        this.RemoveSelectedImageCommand.NotifyCanExecuteChanged();
+        this.LoadProjectCommand.NotifyCanExecuteChanged();
+        this.ImportYoloCommand.NotifyCanExecuteChanged();
+        this.OpenFilesCommand.NotifyCanExecuteChanged();
+        this.OpenFolderCommand.NotifyCanExecuteChanged();
+        this.SaveProjectCommand.NotifyCanExecuteChanged();
+        this.ExportYoloCommand.NotifyCanExecuteChanged();
+        this.SaveClassesCommand.NotifyCanExecuteChanged();
+        this.LoadClassesCommand.NotifyCanExecuteChanged();
+        this.ShowManualCommand.NotifyCanExecuteChanged();
+        this.AddClassCommand.NotifyCanExecuteChanged();
+        this.DeleteSelectedAnnotationCommand.NotifyCanExecuteChanged();
+    }
+
+    private bool CanLeaveImage() => this.AllowImageSwitch?.Invoke() != false;
+
+    private bool WouldLeaveImage(ImageRowViewModel? value)
+    {
+        if (this.selectedRow is null)
+        {
+            return false;
+        }
+
+        return !string.Equals(
+            this.selectedRow.Item.AbsolutePath,
+            value?.Item.AbsolutePath,
+            StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void RejectImageSwitch()
+    {
+        this.StatusText = ImageSwitchBlockedMessage;
+        this.OnPropertyChanged(nameof(this.SelectedRow));
     }
 
     partial void OnSelectedClassItemChanged(LabelClass? value)
@@ -104,6 +177,9 @@ public partial class MainViewModel : ObservableObject
 
     partial void OnEditClassNameChanged(string value) =>
         this.ApplyClassRenameCommand.NotifyCanExecuteChanged();
+
+    partial void OnHasCurrentImageChanged(bool value) =>
+        this.OnPropertyChanged(nameof(this.CanUseDrawingTool));
 
     partial void OnIsDirtyChanged(bool value) =>
         this.SaveProjectCommand.NotifyCanExecuteChanged();
@@ -144,9 +220,9 @@ public partial class MainViewModel : ObservableObject
 
     public void CancelAnnotationEdit() => this.pendingBeforeEdit = null;
 
-    private bool CanUndo() => this.history.CanUndo;
+    private bool CanUndo() => this.history.CanUndo && this.CanLeaveImage();
 
-    private bool CanRedo() => this.history.CanRedo;
+    private bool CanRedo() => this.history.CanRedo && this.CanLeaveImage();
 
     private bool Edit(Action action)
     {
@@ -229,6 +305,11 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanUndo))]
     private void Undo()
     {
+        if (!this.CanLeaveImage())
+        {
+            return;
+        }
+
         var restored = this.history.TryUndo();
         if (restored is { } step)
         {
@@ -239,6 +320,11 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanRedo))]
     private void Redo()
     {
+        if (!this.CanLeaveImage())
+        {
+            return;
+        }
+
         var restored = this.history.TryRedo();
         if (restored is { } step)
         {
@@ -255,11 +341,11 @@ public partial class MainViewModel : ObservableObject
         }
     }
 
-    private bool CanSaveProject() => this.IsDirty;
+    private bool CanSaveProject() => this.IsDirty && this.CanLeaveImage();
 
-    private bool CanExportYolo() => this.Project.Images.Count > 0;
+    private bool CanExportYolo() => this.Project.Images.Count > 0 && this.CanLeaveImage();
 
-    private bool CanSaveClasses() => this.ClassesDirty && this.Classes.Count > 0;
+    private bool CanSaveClasses() => this.ClassesDirty && this.Classes.Count > 0 && this.CanLeaveImage();
 
     private bool CanApplyClassRename() =>
         this.SelectedClassItem is not null
@@ -269,11 +355,12 @@ public partial class MainViewModel : ObservableObject
     private bool CanDeleteSelectedClass() =>
         this.SelectedClassItem is not null && this.Classes.Count > 1;
 
-    private bool CanDeleteSelectedAnnotation() => this.SelectedAnnotation is not null;
+    private bool CanDeleteSelectedAnnotation() =>
+        this.SelectedAnnotation is not null && this.CanLeaveImage();
 
-    private bool CanStepImage() => this.ImageRows.Count > 1;
+    private bool CanStepImage() => this.ImageRows.Count > 1 && this.CanLeaveImage();
 
-    private bool CanRemoveSelectedImage() => this.SelectedRow is not null;
+    private bool CanRemoveSelectedImage() => this.SelectedRow is not null && this.CanLeaveImage();
 
     private void NotifyImageCountCommands()
     {
@@ -283,12 +370,12 @@ public partial class MainViewModel : ObservableObject
         this.RemoveSelectedImageCommand.NotifyCanExecuteChanged();
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanLeaveImage))]
     private void ShowManual() => this.ShowManualRequested?.Invoke(this, EventArgs.Empty);
 
     public event EventHandler? ShowManualRequested;
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanLeaveImage))]
     private async Task OpenFilesAsync()
     {
         if (this.dialogs is null)
@@ -299,7 +386,7 @@ public partial class MainViewModel : ObservableObject
         this.AddImages(ImageFileScanner.FromFiles(await this.dialogs.PickImageFilesAsync()));
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanLeaveImage))]
     private async Task OpenFolderAsync()
     {
         if (this.dialogs is null)
@@ -317,6 +404,11 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanRemoveSelectedImage))]
     private async Task RemoveSelectedImageAsync()
     {
+        if (!this.CanLeaveImage())
+        {
+            return;
+        }
+
         if (this.ui is null || this.SelectedRow is null)
         {
             return;
@@ -375,9 +467,14 @@ public partial class MainViewModel : ObservableObject
         this.MarkProjectClean();
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanLeaveImage))]
     private async Task LoadProjectAsync()
     {
+        if (!this.CanLeaveImage())
+        {
+            return;
+        }
+
         if (this.dialogs is null || this.ui is null)
         {
             return;
@@ -431,7 +528,7 @@ public partial class MainViewModel : ObservableObject
         this.MarkClassesClean();
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanLeaveImage))]
     private async Task LoadClassesAsync()
     {
         if (this.dialogs is null || this.ui is null)
@@ -558,9 +655,14 @@ public partial class MainViewModel : ObservableObject
         this.StatusText = $"Exported YOLO dataset to {folder}";
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanLeaveImage))]
     private async Task ImportYoloAsync()
     {
+        if (!this.CanLeaveImage())
+        {
+            return;
+        }
+
         if (this.dialogs is null)
         {
             return;
@@ -583,7 +685,7 @@ public partial class MainViewModel : ObservableObject
         this.StatusText = $"Imported {this.Project.Images.Count} images from {yaml}";
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanLeaveImage))]
     private void AddClass()
     {
         this.Edit(this.AddClassCore);
