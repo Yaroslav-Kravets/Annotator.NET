@@ -11,7 +11,7 @@ All work happens in an open **project** in the app: image paths, class labels, a
 1. Open images (folder or files) and annotate.
 2. **Save project** regularly to any `your-name.annotator.json` file so nothing is lost.
 3. **Load project** to continue later on the same machine; missing image files are reported as warnings but annotations are kept.
-4. Optionally **Save classes** / **Load classes** (`.annotator-classes.json`) to reuse the same label set across projects.
+4. Optionally **Export classes** / **Import classes** (`.annotator-classes.json`) to reuse the same label set across projects.
 5. **Export YOLO** when the set is ready for training.
 
 Until you save a project file, closing the app discards unsaved work.
@@ -19,7 +19,7 @@ Until you save a project file, closing the app discards unsaved work.
 ## Features
 
 - Open a folder or multi-select image files
-- **Classes**: add, rename, delete; save/load any `*.annotator-classes.json`
+- **Classes**: color legend on the right; add, rename, recolor, and delete in **Edit classes...**; export/import any `*.annotator-classes.json`
 - **Projects**: save/load any `*.annotator.json` with validation on load
 - Export / import Ultralytics YOLO datasets
 - **Help → User manual** (F1) and [docs/USER_MANUAL.md](docs/USER_MANUAL.md)

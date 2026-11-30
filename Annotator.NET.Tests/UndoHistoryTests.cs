@@ -289,6 +289,7 @@ public class UndoHistoryTests
         Assert.False(vm.SaveProjectCommand.CanExecute(null));
         Assert.False(vm.ExportYoloCommand.CanExecute(null));
         Assert.False(vm.AddClassCommand.CanExecute(null));
+        Assert.False(vm.EditClassesCommand.CanExecute(null));
 
         vm.UndoCommand.Execute(null);
         Assert.Equal(2, vm.Classes.Count);
@@ -302,6 +303,7 @@ public class UndoHistoryTests
         Assert.True(vm.SaveProjectCommand.CanExecute(null));
         Assert.True(vm.ExportYoloCommand.CanExecute(null));
         Assert.True(vm.AddClassCommand.CanExecute(null));
+        Assert.True(vm.EditClassesCommand.CanExecute(null));
     }
 
     private static string WriteTempPng()

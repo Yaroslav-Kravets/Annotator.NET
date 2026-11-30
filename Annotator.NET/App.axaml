@@ -11,6 +11,7 @@
   </Application.Resources>
   <Application.Styles>
     <FluentTheme />
+    <StyleInclude Source="avares://Avalonia.Controls.ColorPicker/Themes/Fluent/Fluent.xaml" />
     <Style Selector="Button.toolbar-icon, ToggleButton.toolbar-icon">
       <Setter Property="Width" Value="36" />
       <Setter Property="Height" Value="36" />

@@ -14,17 +14,13 @@ The **toolbar** under the menu uses **icons**; hover an icon for its action and 
 
 ## Classes (labels)
 
-**Select a class** for new shapes: use the **class dropdown** on the toolbar (or the list on the right).
+**Select a class** for new shapes: click it in the **Classes** list on the right. Each class shows a color swatch.
 
-**Add a class:** click the **+** icon on the toolbar (tooltip: Add class). A new id and name (`class0`, `class1`, …) are created and selected.
+**Edit classes:** click **Edit classes...** under that list, or choose **Classes → Edit classes...**. The dialog can add a class (`class0`, `class1`, … with a default color), rename it, change its color, or remove it. **Remove** is unavailable when only one class remains. Removing a class that any annotation still uses is blocked with a message; otherwise a **Yes/No** confirmation runs. **OK** applies the edits as one undo step. **Cancel** discards them.
 
-**Rename a class:** select it, edit **Class name** on the right, click **Apply name** (unavailable until the name differs from the current one).
+**Export classes:** menu **Classes → Export classes…** — any file name ending in `.annotator-classes.json` (unavailable until classes have changed since the last successful export or import).
 
-**Delete a class:** select it, click **Delete class** (unavailable when only one class remains). Blocked with a message if any annotation still uses that class; otherwise a **Yes/No** confirmation runs before removal.
-
-**Save classes:** menu **Classes → Save classes…** — any file name ending in `.annotator-classes.json` (unavailable until classes have changed since the last successful save or load).
-
-**Load classes:** **Classes → Load classes…** — the app validates the file, then asks **Replace** (all classes) or **Merge** (same ids updated, new ids added). Replace is blocked if any annotation still uses a class id that would disappear.
+**Import classes:** **Classes → Import classes…** — the app validates the file, then asks **Replace** (all classes) or **Merge** (same ids updated, new ids added). Replace is blocked if any annotation still uses a class id that would disappear.
 
 ## Annotation tools
 
@@ -34,9 +30,9 @@ The **toolbar** under the menu uses **icons**; hover an icon for its action and 
 | Box | B | Drag a rectangle. The preview is a moving black-and-white dashed line (unavailable until an image is loaded) |
 | Polygon | P | Preview the next edge with a moving black-and-white dashed line; click vertices; a polygon needs at least 3 points. When the pointer is near the first point it highlights amber—click to close, **double-click**, or press **Enter**. A double-click does not close the polygon before the third point; **Backspace** removes the last point; **Esc** cancels the whole polygon (unavailable until an image is loaded) |
 
-While a polygon is unfinished, the top menu and the whole toolbar, including the class list and add class, are unavailable until it is finished with **Enter** or cancelled with **Esc**.
+While a polygon is unfinished, the top menu and the whole toolbar are unavailable until it is finished with **Enter** or cancelled with **Esc**. **Edit classes...** is unavailable for the same reason.
 
-**Right-click** a box or polygon (any tool) to change its class; the menu shows a check on the annotation’s current class. Choosing a class also updates the toolbar class for new shapes. After drawing a box or closing a polygon, the same class menu opens automatically (last-selected class checked).
+**Right-click** a box or polygon (any tool) to change its class; each entry shows the class color and a check on the annotation’s current class. Choosing a class also selects it in the list on the right for new shapes. After drawing a box or closing a polygon, the same class menu opens automatically (last-selected class checked).
 
 **Delete ann.** (**Delete** key) asks **Yes/No** to remove the selected annotation. The toolbar icon and shortcut are unavailable when no annotation is selected on the current image.
 
@@ -56,7 +52,7 @@ Warnings (e.g. missing image files on disk) may be shown but loading still succe
 
 ## Undo and redo
 
-**Edit → Undo** (**Ctrl+Z**) and **Edit → Redo** (**Ctrl+Y**, or **Ctrl+Shift+Z**) step through project changes: loading and removing images, and annotation changes (create, delete, move, resize, and class). Class list edits are on the same stack. The toolbar icons sit next to Load project and stay disabled when there is nothing to undo or redo. Zoom, pan, and the current tool are not recorded. Loading a project starts a fresh history. Importing a YOLO dataset is one undo step: Undo brings back the previous images, annotations, and project file. Saving marks the current step clean, so undoing back to that step disables Save until you edit again. Class-name typing keeps the text box undo and does not use these shortcuts.
+**Edit → Undo** (**Ctrl+Z**) and **Edit → Redo** (**Ctrl+Y**, or **Ctrl+Shift+Z**) step through project changes: loading and removing images, and annotation changes (create, delete, move, resize, and class). **Edit classes...** is one step on the same stack. The toolbar icons sit next to Load project and stay disabled when there is nothing to undo or redo. Zoom, pan, and the current tool are not recorded. Loading a project starts a fresh history. Importing a YOLO dataset is one undo step: Undo brings back the previous images, annotations, and project file. Saving marks the current step clean, so undoing back to that step disables Save until you edit again. Typing a class name in **Edit classes...** uses the text box undo and does not use these shortcuts until you press **OK**.
 
 ## Keyboard shortcuts
 

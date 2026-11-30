@@ -1,0 +1,49 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Annotator.NET.ViewModels"
+        xmlns:views="using:Annotator.NET.Views"
+        xmlns:cp="clr-namespace:Avalonia.Controls;assembly=Avalonia.Controls.ColorPicker"
+        x:Class="Annotator.NET.Views.ClassEditorWindow"
+        x:DataType="vm:ClassEditorViewModel"
+        Title="Edit classes"
+        Width="440"
+        SizeToContent="Height"
+        MaxHeight="640"
+        WindowStartupLocation="CenterOwner"
+        CanResize="True">
+  <Window.Resources>
+    <views:ArgbHexToBrushConverter x:Key="ColorToBrush" />
+  </Window.Resources>
+  <DockPanel Margin="16">
+    <Grid DockPanel.Dock="Bottom" Margin="0,12,0,0" ColumnDefinitions="Auto,*,Auto,Auto">
+      <Button Content="Add class" Command="{Binding AddRowCommand}" />
+      <Button Grid.Column="2" Content="OK" Margin="8,0,0,0" IsDefault="True" Click="OnOkClick" />
+      <Button Grid.Column="3" Content="Cancel" Margin="8,0,0,0" IsCancel="True" Click="OnCancelClick" />
+    </Grid>
+    <ListBox ItemsSource="{Binding Rows}" MinHeight="120" MaxHeight="420">
+      <ListBox.ItemTemplate>
+        <DataTemplate x:DataType="vm:ClassEditRowViewModel">
+          <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,2">
+            <Button Grid.Column="0" Width="28" Height="28" Padding="4" ToolTip.Tip="Color">
+              <Button.Flyout>
+                <Flyout Placement="Bottom">
+                  <cp:ColorView Width="300" Color="{Binding Color, Mode=TwoWay}" IsAlphaEnabled="True" />
+                </Flyout>
+              </Button.Flyout>
+              <Border Width="16" Height="16" CornerRadius="2">
+                <Border.Background>
+                  <SolidColorBrush Color="{Binding Color}" />
+                </Border.Background>
+              </Border>
+            </Button>
+            <TextBox Grid.Column="1" Margin="8,0" VerticalAlignment="Center" Text="{Binding Name, Mode=TwoWay}" />
+            <Button Grid.Column="2"
+                    Content="Remove"
+                    Command="{Binding $parent[Window].((vm:ClassEditorViewModel)DataContext).RemoveRowCommand}"
+                    CommandParameter="{Binding}" />
+          </Grid>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+  </DockPanel>
+</Window>

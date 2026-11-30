@@ -6,11 +6,13 @@
 
 namespace Annotator.NET.Views;
 
+using System.Collections.Specialized;
 using Annotator.NET.Models;
 using Annotator.NET.ViewModels;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -87,6 +89,7 @@ public class AnnotationCanvas : Control
     private Point? panDragOrigin;
     private double panDragStartX;
     private double panDragStartY;
+    private INotifyCollectionChanged? watchedClasses;
 
     public Bitmap? Image
     {
@@ -137,7 +140,8 @@ public class AnnotationCanvas : Control
             c.InvalidateVisual();
             c.ViewTransformChanged?.Invoke(c, EventArgs.Empty);
         });
-        AffectsRender<AnnotationCanvas>(ToolProperty, ClassIdProperty, SelectedAnnotationProperty);
+        AffectsRender<AnnotationCanvas>(ToolProperty, ClassIdProperty, SelectedAnnotationProperty, LabelClassesProperty);
+        LabelClassesProperty.Changed.AddClassHandler<AnnotationCanvas>((c, e) => c.WatchClasses(e.NewValue));
         ToolProperty.Changed.AddClassHandler<AnnotationCanvas>((c, e) =>
         {
             if (e.NewValue is not EditorTool.Polygon)
@@ -223,6 +227,13 @@ public class AnnotationCanvas : Control
         base.OnAttachedToVisualTree(e);
         this.Focusable = true;
         this.ClipToBounds = true;
+        this.WatchClasses(this.LabelClasses);
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        this.WatchClasses(null);
+        base.OnDetachedFromVisualTree(e);
     }
 
     protected override void OnSizeChanged(SizeChangedEventArgs e)
@@ -763,7 +774,27 @@ public class AnnotationCanvas : Control
             var classId = cls.Id;
             var item = new MenuItem
             {
-                Header = cls.Name,
+                Header = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    Children =
+                    {
+                        new Border
+                        {
+                            Width = 14,
+                            Height = 14,
+                            CornerRadius = new CornerRadius(2),
+                            Background = BrushForHex(cls.ColorArgb),
+                            VerticalAlignment = VerticalAlignment.Center,
+                        },
+                        new TextBlock
+                        {
+                            Text = cls.Name,
+                            VerticalAlignment = VerticalAlignment.Center,
+                        },
+                    },
+                },
                 IsChecked = classId == ann.ClassId,
             };
             item.Click += (_, _) =>
@@ -1372,8 +1403,37 @@ public class AnnotationCanvas : Control
 
     private IBrush BrushForClass(int classId)
     {
-        var hex = this.LabelClasses?.FirstOrDefault(c => c.Id == classId)?.ColorArgb ?? "#FF4FC3F7";
-        return new SolidColorBrush(Color.Parse(hex));
+        var hex = this.LabelClasses?.FirstOrDefault(c => c.Id == classId)?.ColorArgb;
+        return BrushForHex(hex);
+    }
+
+    private void WatchClasses(object? value)
+    {
+        if (this.watchedClasses is not null)
+        {
+            this.watchedClasses.CollectionChanged -= this.OnClassesChanged;
+            this.watchedClasses = null;
+        }
+
+        if (value is INotifyCollectionChanged next)
+        {
+            next.CollectionChanged += this.OnClassesChanged;
+            this.watchedClasses = next;
+        }
+
+        this.InvalidateVisual();
+    }
+
+    private void OnClassesChanged(object? sender, NotifyCollectionChangedEventArgs e) => this.InvalidateVisual();
+
+    private static IBrush BrushForHex(string? hex)
+    {
+        if (!string.IsNullOrWhiteSpace(hex) && Color.TryParse(hex, out var color))
+        {
+            return new SolidColorBrush(color);
+        }
+
+        return new SolidColorBrush(Color.Parse("#FF4FC3F7"));
     }
 
     private static double Clamp01(double v) => Math.Clamp(v, 0, 1);

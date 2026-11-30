@@ -38,7 +38,7 @@ public class CommandAvailabilityTests
         Assert.True(vm.ClassesDirty);
         Assert.True(vm.SaveProjectCommand.CanExecute(null));
         Assert.True(vm.SaveClassesCommand.CanExecute(null));
-        Assert.False(vm.DeleteSelectedClassCommand.CanExecute(null));
+        Assert.True(vm.EditClassesCommand.CanExecute(null));
     }
 
     [AvaloniaFact]
@@ -84,17 +84,6 @@ public class CommandAvailabilityTests
         {
             // best effort
         }
-    }
-
-    [Fact]
-    public void Apply_name_disabled_until_name_changes()
-    {
-        var vm = new MainViewModel();
-        vm.AddClassCommand.Execute(null);
-
-        Assert.False(vm.ApplyClassRenameCommand.CanExecute(null));
-        vm.EditClassName = "renamed";
-        Assert.True(vm.ApplyClassRenameCommand.CanExecute(null));
     }
 
     [AvaloniaFact]

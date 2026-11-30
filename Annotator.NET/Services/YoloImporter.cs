@@ -94,7 +94,7 @@ public static class YoloImporter
             for (var i = 0; i < seq.Children.Count; i++)
             {
                 var name = ((YamlScalarNode)seq.Children[i]).Value ?? $"class{i}";
-                result.Add(new LabelClass { Id = i, Name = name, ColorArgb = DefaultColor(i) });
+                result.Add(new LabelClass { Id = i, Name = name, ColorArgb = ClassColors.ForId(i) });
             }
 
             return result;
@@ -106,7 +106,7 @@ public static class YoloImporter
             {
                 var id = int.Parse(((YamlScalarNode)pair.Key).Value!);
                 var name = ((YamlScalarNode)pair.Value).Value ?? $"class{id}";
-                result.Add(new LabelClass { Id = id, Name = name, ColorArgb = DefaultColor(id) });
+                result.Add(new LabelClass { Id = id, Name = name, ColorArgb = ClassColors.ForId(id) });
             }
         }
 
@@ -195,14 +195,5 @@ public static class YoloImporter
     private static YamlNode? GetNode(YamlMappingNode root, string key)
     {
         return root.Children.TryGetValue(new YamlScalarNode(key), out var node) ? node : null;
-    }
-
-    private static string DefaultColor(int id)
-    {
-        var colors = new[]
-        {
-            "#FF4FC3F7", "#FFFFB74D", "#FF81C784", "#FFE57373", "#FFBA68C8", "#FF9575CD",
-        };
-        return colors[id % colors.Length];
     }
 }

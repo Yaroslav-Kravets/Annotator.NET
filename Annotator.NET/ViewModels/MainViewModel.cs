@@ -70,8 +70,6 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty]
     private LabelClass? selectedClassItem;
     [ObservableProperty]
-    private string editClassName = string.Empty;
-    [ObservableProperty]
     private EditorTool currentTool = EditorTool.Box;
     [ObservableProperty]
     private Annotation? selectedAnnotation;
@@ -125,6 +123,7 @@ public partial class MainViewModel : ObservableObject
         this.SaveClassesCommand.NotifyCanExecuteChanged();
         this.LoadClassesCommand.NotifyCanExecuteChanged();
         this.ShowManualCommand.NotifyCanExecuteChanged();
+        this.EditClassesCommand.NotifyCanExecuteChanged();
         this.AddClassCommand.NotifyCanExecuteChanged();
         this.DeleteSelectedAnnotationCommand.NotifyCanExecuteChanged();
     }
@@ -152,14 +151,10 @@ public partial class MainViewModel : ObservableObject
 
     partial void OnSelectedClassItemChanged(LabelClass? value)
     {
-        this.EditClassName = value?.Name ?? string.Empty;
         if (value is not null)
         {
             this.SelectedClassId = value.Id;
         }
-
-        this.DeleteSelectedClassCommand.NotifyCanExecuteChanged();
-        this.ApplyClassRenameCommand.NotifyCanExecuteChanged();
     }
 
     partial void OnSelectedClassIdChanged(int value)
@@ -174,9 +169,6 @@ public partial class MainViewModel : ObservableObject
 
     partial void OnSelectedAnnotationChanged(Annotation? value) =>
         this.DeleteSelectedAnnotationCommand.NotifyCanExecuteChanged();
-
-    partial void OnEditClassNameChanged(string value) =>
-        this.ApplyClassRenameCommand.NotifyCanExecuteChanged();
 
     partial void OnHasCurrentImageChanged(bool value) =>
         this.OnPropertyChanged(nameof(this.CanUseDrawingTool));
@@ -347,14 +339,6 @@ public partial class MainViewModel : ObservableObject
 
     private bool CanSaveClasses() => this.ClassesDirty && this.Classes.Count > 0 && this.CanLeaveImage();
 
-    private bool CanApplyClassRename() =>
-        this.SelectedClassItem is not null
-        && !string.IsNullOrWhiteSpace(this.EditClassName)
-        && !string.Equals(this.EditClassName.Trim(), this.SelectedClassItem.Name, StringComparison.Ordinal);
-
-    private bool CanDeleteSelectedClass() =>
-        this.SelectedClassItem is not null && this.Classes.Count > 1;
-
     private bool CanDeleteSelectedAnnotation() =>
         this.SelectedAnnotation is not null && this.CanLeaveImage();
 
@@ -374,6 +358,11 @@ public partial class MainViewModel : ObservableObject
     private void ShowManual() => this.ShowManualRequested?.Invoke(this, EventArgs.Empty);
 
     public event EventHandler? ShowManualRequested;
+
+    [RelayCommand(CanExecute = nameof(CanLeaveImage))]
+    private void EditClasses() => this.EditClassesRequested?.Invoke(this, EventArgs.Empty);
+
+    public event EventHandler? EditClassesRequested;
 
     [RelayCommand(CanExecute = nameof(CanLeaveImage))]
     private async Task OpenFilesAsync()
@@ -524,7 +513,7 @@ public partial class MainViewModel : ObservableObject
 
         ClassStore.Save(this.Classes, path);
         this.ClassesFilePath = path;
-        this.StatusText = $"Saved classes to {path}";
+        this.StatusText = $"Exported classes to {path}";
         this.MarkClassesClean();
     }
 
@@ -546,7 +535,7 @@ public partial class MainViewModel : ObservableObject
         {
             var (file, validation) = ClassStore.Load(path);
             var replace = await this.ui.ConfirmAsync(
-                "Load classes",
+                "Import classes",
                 "Replace all existing classes? (Yes = replace, No = merge by id)");
             if (replace)
             {
@@ -554,7 +543,7 @@ public partial class MainViewModel : ObservableObject
                 {
                     var vr = new ValidationResult();
                     vr.AddError("Cannot replace: some annotations use class ids that are not in this file.");
-                    await this.ui.ShowValidationAsync("Load classes", vr);
+                    await this.ui.ShowValidationAsync("Import classes", vr);
                     return;
                 }
 
@@ -566,75 +555,49 @@ public partial class MainViewModel : ObservableObject
             }
 
             this.ClassesFilePath = path;
-            this.StatusText = $"Loaded classes from {path}";
+            this.StatusText = $"Imported classes from {path}";
             this.MarkClassesClean();
             if (validation.Warnings.Count > 0)
             {
-                await this.ui.ShowValidationAsync("Load classes — warnings", validation);
+                await this.ui.ShowValidationAsync("Import classes — warnings", validation);
             }
         }
         catch (ProjectValidationException ex)
         {
-            await this.ui.ShowValidationAsync("Could not load classes", ex.Result);
+            await this.ui.ShowValidationAsync("Could not import classes", ex.Result);
         }
     }
 
-    [RelayCommand(CanExecute = nameof(CanApplyClassRename))]
-    private void ApplyClassRename()
+    public void ApplyEditedClasses(IReadOnlyList<LabelClass> classes)
     {
-        if (this.SelectedClassItem is null || string.IsNullOrWhiteSpace(this.EditClassName))
+        ArgumentNullException.ThrowIfNull(classes);
+        if (classes.Count == 0)
         {
-            return;
+            throw new ArgumentException("Class list must not be empty.", nameof(classes));
         }
 
+        var selectedId = this.SelectedClassId;
         this.Edit(() =>
         {
-            this.SelectedClassItem.Name = this.EditClassName.Trim();
-            var idx = this.Classes.IndexOf(this.SelectedClassItem);
-            if (idx >= 0)
+            this.Classes.Clear();
+            foreach (var source in classes.OrderBy(c => c.Id))
             {
-                this.Classes[idx] = this.SelectedClassItem;
+                this.Classes.Add(new LabelClass
+                {
+                    Id = source.Id,
+                    Name = source.Name,
+                    ColorArgb = source.ColorArgb,
+                });
             }
 
             this.Project.Classes = this.Classes.ToList();
+            var selected = this.Classes.FirstOrDefault(c => c.Id == selectedId) ?? this.Classes[0];
+            this.SelectedClassItem = selected;
         });
-        this.ApplyClassRenameCommand.NotifyCanExecuteChanged();
     }
 
-    [RelayCommand(CanExecute = nameof(CanDeleteSelectedClass))]
-    private async Task DeleteSelectedClassAsync()
-    {
-        if (this.SelectedClassItem is null || this.ui is null)
-        {
-            return;
-        }
-
-        var id = this.SelectedClassItem.Id;
-        if (this.Project.Images.SelectMany(i => i.Annotations).Any(a => a.ClassId == id))
-        {
-            var vr = new ValidationResult();
-            vr.AddError("Cannot delete: annotations still use this class.");
-            await this.ui.ShowValidationAsync("Delete class", vr);
-            return;
-        }
-
-        var ok = await this.ui.ConfirmAsync(
-            "Delete class",
-            $"Delete class \"{this.SelectedClassItem.Name}\"?");
-        if (!ok)
-        {
-            return;
-        }
-
-        this.Edit(() =>
-        {
-            this.Classes.Remove(this.SelectedClassItem);
-            this.Project.Classes = this.Classes.ToList();
-            this.EnsureDefaultClass();
-        });
-        this.DeleteSelectedClassCommand.NotifyCanExecuteChanged();
-        this.SaveClassesCommand.NotifyCanExecuteChanged();
-    }
+    internal IReadOnlySet<int> AnnotationClassIds()
+        => this.Project.Images.SelectMany(i => i.Annotations).Select(a => a.ClassId).ToHashSet();
 
     [RelayCommand(CanExecute = nameof(CanExportYolo))]
     private async Task ExportYoloAsync()
@@ -694,12 +657,11 @@ public partial class MainViewModel : ObservableObject
     private void AddClassCore()
     {
         var nextId = this.Classes.Count == 0 ? 0 : this.Classes.Max(c => c.Id) + 1;
-        var cls = new LabelClass { Id = nextId, Name = $"class{nextId}", ColorArgb = DefaultColors[nextId % DefaultColors.Length] };
+        var cls = new LabelClass { Id = nextId, Name = $"class{nextId}", ColorArgb = ClassColors.ForId(nextId) };
         this.Classes.Add(cls);
         this.Project.Classes = this.Classes.ToList();
         this.SelectedClassId = cls.Id;
         this.SelectedClassItem = cls;
-        this.DeleteSelectedClassCommand.NotifyCanExecuteChanged();
         this.SaveClassesCommand.NotifyCanExecuteChanged();
     }
 
@@ -842,7 +804,6 @@ public partial class MainViewModel : ObservableObject
 
         this.Project.Classes = this.Classes.ToList();
         this.SelectedClassItem = this.Classes.FirstOrDefault(c => c.Id == this.SelectedClassId);
-        this.DeleteSelectedClassCommand.NotifyCanExecuteChanged();
         this.SaveClassesCommand.NotifyCanExecuteChanged();
     }
 
@@ -856,7 +817,6 @@ public partial class MainViewModel : ObservableObject
 
         this.Project.Classes = this.Classes.ToList();
         this.EnsureDefaultClass();
-        this.DeleteSelectedClassCommand.NotifyCanExecuteChanged();
         this.SaveClassesCommand.NotifyCanExecuteChanged();
     }
 
@@ -921,10 +881,8 @@ public partial class MainViewModel : ObservableObject
         }
 
         this.SelectedClassItem = this.Classes.FirstOrDefault(c => c.Id == this.SelectedClassId);
-        this.EditClassName = this.SelectedClassItem?.Name ?? string.Empty;
         this.UpdateStatus();
         this.NotifyImageCountCommands();
-        this.DeleteSelectedClassCommand.NotifyCanExecuteChanged();
         this.SaveClassesCommand.NotifyCanExecuteChanged();
     }
 
@@ -997,9 +955,4 @@ public partial class MainViewModel : ObservableObject
             this.SelectedClassId = this.Classes[0].Id;
         }
     }
-
-    private static readonly string[] DefaultColors =
-    {
-        "#FF4FC3F7", "#FFFFB74D", "#FF81C784", "#FFE57373", "#FFBA68C8", "#FF9575CD",
-    };
 }

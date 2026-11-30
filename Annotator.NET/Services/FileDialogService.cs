@@ -72,7 +72,7 @@ public sealed class FileDialogService : IFileDialogService
     {
         var file = await this.host.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
-            Title = "Save classes",
+            Title = "Export classes",
             SuggestedFileName = (suggestedBaseName ?? "untitled") + FileFormat.ClassesExtension,
             DefaultExtension = "annotator-classes.json",
             FileTypeChoices = [new FilePickerFileType($"{AppBranding.DisplayName} classes") { Patterns = ["*.annotator-classes.json"] }],
@@ -84,7 +84,7 @@ public sealed class FileDialogService : IFileDialogService
     {
         var files = await this.host.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "Load classes",
+            Title = "Import classes",
             AllowMultiple = false,
             FileTypeFilter = [new FilePickerFileType($"{AppBranding.DisplayName} classes") { Patterns = ["*.annotator-classes.json"] }],
         });

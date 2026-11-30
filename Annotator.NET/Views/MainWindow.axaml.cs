@@ -61,6 +61,18 @@ public partial class MainWindow : Window
                     WindowStartupLocation = WindowStartupLocation.CenterOwner,
                 }.ShowDialog(this);
             };
+            vm.EditClassesRequested += async (_, _) =>
+            {
+                var dialog = new ClassEditorWindow(vm.Classes.ToList(), vm.AnnotationClassIds())
+                {
+                    WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                };
+                await dialog.ShowDialog(this);
+                if (dialog.AcceptedClasses is { } classes)
+                {
+                    vm.ApplyEditedClasses(classes);
+                }
+            };
             this.Canvas.AnnotationCreated += (_, ann) => vm.CommitAnnotation(ann);
             this.Canvas.SelectionChanged += (_, ann) => vm.SelectAnnotation(ann);
             this.Canvas.AnnotationClassChanged += (_, e) =>
