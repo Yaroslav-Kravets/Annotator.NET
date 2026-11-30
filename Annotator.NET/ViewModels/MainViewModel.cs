@@ -636,7 +636,7 @@ public partial class MainViewModel : ObservableObject
             return;
         }
 
-        if (this.dialogs is null)
+        if (this.dialogs is null || this.ui is null)
         {
             return;
         }
@@ -647,15 +647,23 @@ public partial class MainViewModel : ObservableObject
             return;
         }
 
-        var imported = YoloImporter.ImportFromDataYaml(yaml);
-        var pathBefore = this.ProjectFilePath;
-        if (this.Edit(() => this.CopyProject(imported)))
+        try
         {
-            this.ProjectFilePath = null;
-            this.history.TagImportReplacingProjectFile(pathBefore);
-        }
+            var imported = YoloImporter.ImportFromDataYaml(yaml);
+            var pathBefore = this.ProjectFilePath;
+            if (this.Edit(() => this.CopyProject(imported)))
+            {
+                this.ProjectFilePath = null;
+                this.history.TagImportReplacingProjectFile(pathBefore);
+            }
 
-        this.StatusText = $"Imported {this.Project.Images.Count} images from {yaml}";
+            this.StatusText = $"Imported {this.Project.Images.Count} images from {yaml}";
+        }
+        catch (ProjectValidationException ex)
+        {
+            await this.ui.ShowValidationAsync("Could not import YOLO dataset", ex.Result);
+            this.StatusText = "YOLO import failed";
+        }
     }
 
     [RelayCommand(CanExecute = nameof(CanLeaveImage))]

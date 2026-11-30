@@ -12,7 +12,19 @@ internal sealed class StubUserInteractionService : IUserInteractionService
 {
     public bool ConfirmResult { get; set; }
 
-    public Task ShowValidationAsync(string title, ValidationResult result) => Task.CompletedTask;
+    public int ShowValidationCallCount { get; private set; }
+
+    public string? LastTitle { get; private set; }
+
+    public ValidationResult? LastValidationResult { get; private set; }
+
+    public Task ShowValidationAsync(string title, ValidationResult result)
+    {
+        this.ShowValidationCallCount++;
+        this.LastTitle = title;
+        this.LastValidationResult = result;
+        return Task.CompletedTask;
+    }
 
     public Task<bool> ConfirmAsync(string title, string message) => Task.FromResult(this.ConfirmResult);
 }

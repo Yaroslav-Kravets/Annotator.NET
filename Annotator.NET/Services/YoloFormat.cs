@@ -11,8 +11,11 @@ using Annotator.NET.Models;
 
 public static class YoloFormat
 {
+    private const double RoundingEpsilon = 1e-5;
+
     public static (double Cx, double Cy, double W, double H) BoxToYoloDetect(NormalizedBox box)
     {
+        ArgumentNullException.ThrowIfNull(box);
         var cx = box.X + (box.Width / 2.0);
         var cy = box.Y + (box.Height / 2.0);
         return (cx, cy, box.Width, box.Height);
@@ -29,6 +32,7 @@ public static class YoloFormat
 
     public static NormalizedBox PolygonToBoundingBox(IReadOnlyList<double> points)
     {
+        ArgumentNullException.ThrowIfNull(points);
         if (points.Count < 4)
         {
             return new NormalizedBox();
@@ -56,16 +60,20 @@ public static class YoloFormat
     }
 
     public static List<double> BoxToPolygon(NormalizedBox box)
-        => new()
+    {
+        ArgumentNullException.ThrowIfNull(box);
+        return new List<double>
         {
             box.X, box.Y,
             box.X + box.Width, box.Y,
             box.X + box.Width, box.Y + box.Height,
             box.X, box.Y + box.Height,
         };
+    }
 
     public static string FormatDetectLine(int classId, NormalizedBox box)
     {
+        ArgumentNullException.ThrowIfNull(box);
         var (cx, cy, w, h) = BoxToYoloDetect(box);
         return string.Join(
             ' ',
@@ -78,6 +86,7 @@ public static class YoloFormat
 
     public static string FormatSegmentLine(int classId, IReadOnlyList<double> points)
     {
+        ArgumentNullException.ThrowIfNull(points);
         var parts = new List<string> { classId.ToString(CultureInfo.InvariantCulture) };
         foreach (var p in points)
         {
@@ -88,45 +97,137 @@ public static class YoloFormat
     }
 
     public static bool TryParseLine(string line, out int classId, out Annotation annotation)
+        => TryParseLine(line, out classId, out annotation, out _);
+
+    public static bool TryParseLine(
+        string line,
+        out int classId,
+        out Annotation annotation,
+        out string? errorReason)
     {
+        ArgumentNullException.ThrowIfNull(line);
         annotation = new Annotation();
         classId = 0;
+        errorReason = null;
+
         var parts = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length < 5)
         {
+            errorReason = "expected class id followed by at least 4 coordinates";
             return false;
         }
 
-        if (!int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out classId))
+        if (!int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out classId)
+            || classId < 0)
         {
+            errorReason = $"invalid class id '{parts[0]}'";
             return false;
         }
 
         var values = new double[parts.Length - 1];
         for (var i = 1; i < parts.Length; i++)
         {
-            if (!double.TryParse(parts[i], NumberStyles.Float, CultureInfo.InvariantCulture, out values[i - 1]))
+            if (!double.TryParse(parts[i], NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
+                || !double.IsFinite(parsed))
             {
+                errorReason = $"invalid coordinate '{parts[i]}'";
                 return false;
             }
+
+            values[i - 1] = parsed;
         }
 
         annotation.ClassId = classId;
         if (values.Length == 4)
         {
-            annotation.Kind = AnnotationKind.Box;
-            annotation.Box = YoloDetectToBox(values[0], values[1], values[2], values[3]);
-            return true;
+            return TryBuildBoxAnnotation(values, annotation, out errorReason);
         }
 
         if (values.Length >= 6 && values.Length % 2 == 0)
         {
-            annotation.Kind = AnnotationKind.Polygon;
-            annotation.PolygonPoints = values.ToList();
-            return true;
+            return TryBuildPolygonAnnotation(values, annotation, out errorReason);
         }
 
+        errorReason = values.Length % 2 != 0
+            ? "polygon line must have an even number of coordinates"
+            : "polygon requires at least 3 points (6 coordinates)";
         return false;
+    }
+
+    private static bool TryBuildBoxAnnotation(double[] values, Annotation annotation, out string? errorReason)
+    {
+        var cx = values[0];
+        var cy = values[1];
+        var w = values[2];
+        var h = values[3];
+        if (w <= 0 || h <= 0)
+        {
+            errorReason = "box width and height must be positive";
+            return false;
+        }
+
+        var box = YoloDetectToBox(cx, cy, w, h);
+        var x2 = box.X + box.Width;
+        var y2 = box.Y + box.Height;
+        if (!TryClamp01(box.X, out var clampedX1)
+            || !TryClamp01(box.Y, out var clampedY1)
+            || !TryClamp01(x2, out var clampedX2)
+            || !TryClamp01(y2, out var clampedY2))
+        {
+            errorReason = "box coordinates are outside [0, 1]";
+            return false;
+        }
+
+        var clampedW = clampedX2 - clampedX1;
+        var clampedH = clampedY2 - clampedY1;
+        if (clampedW <= 0 || clampedH <= 0)
+        {
+            errorReason = "box width and height must be positive";
+            return false;
+        }
+
+        annotation.Kind = AnnotationKind.Box;
+        annotation.Box = new NormalizedBox
+        {
+            X = clampedX1,
+            Y = clampedY1,
+            Width = clampedW,
+            Height = clampedH,
+        };
+        errorReason = null;
+        return true;
+    }
+
+    private static bool TryBuildPolygonAnnotation(double[] values, Annotation annotation, out string? errorReason)
+    {
+        var clamped = new List<double>(values.Length);
+        foreach (var value in values)
+        {
+            if (!TryClamp01(value, out var norm))
+            {
+                errorReason = "polygon coordinates are outside [0, 1]";
+                return false;
+            }
+
+            clamped.Add(norm);
+        }
+
+        annotation.Kind = AnnotationKind.Polygon;
+        annotation.PolygonPoints = clamped;
+        errorReason = null;
+        return true;
+    }
+
+    private static bool TryClamp01(double value, out double clamped)
+    {
+        if (value < -RoundingEpsilon || value > 1.0 + RoundingEpsilon)
+        {
+            clamped = 0;
+            return false;
+        }
+
+        clamped = Math.Clamp(value, 0.0, 1.0);
+        return true;
     }
 
     private static string F(double v) => v.ToString("0.######", CultureInfo.InvariantCulture);

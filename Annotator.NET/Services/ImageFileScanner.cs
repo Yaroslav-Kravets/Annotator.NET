@@ -13,32 +13,52 @@ public static class ImageFileScanner
         ".jpg", ".jpeg", ".png", ".bmp",
     };
 
+    public static bool IsSupportedImagePath(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        return Extensions.Contains(AppIo.FileSystem.Path.GetExtension(path));
+    }
+
     public static IEnumerable<string> FromFolder(string folderPath)
     {
-        if (!Directory.Exists(folderPath))
-        {
-            yield break;
-        }
-
-        foreach (var file in Directory.EnumerateFiles(folderPath))
-        {
-            if (Extensions.Contains(Path.GetExtension(file)))
-            {
-                yield return Path.GetFullPath(file);
-            }
-        }
+        ArgumentNullException.ThrowIfNull(folderPath);
+        return EnumerateFolder(folderPath);
     }
 
     public static IEnumerable<string> FromFiles(IEnumerable<string> paths)
     {
+        ArgumentNullException.ThrowIfNull(paths);
+        return EnumerateFiles(paths);
+    }
+
+    private static IEnumerable<string> EnumerateFolder(string folderPath)
+    {
+        var fs = AppIo.FileSystem;
+        if (!fs.Directory.Exists(folderPath))
+        {
+            yield break;
+        }
+
+        foreach (var file in fs.Directory.EnumerateFiles(folderPath))
+        {
+            if (Extensions.Contains(fs.Path.GetExtension(file)))
+            {
+                yield return fs.Path.GetFullPath(file);
+            }
+        }
+    }
+
+    private static IEnumerable<string> EnumerateFiles(IEnumerable<string> paths)
+    {
+        var fs = AppIo.FileSystem;
         foreach (var path in paths)
         {
-            if (!Extensions.Contains(Path.GetExtension(path)))
+            if (!Extensions.Contains(fs.Path.GetExtension(path)))
             {
                 continue;
             }
 
-            yield return Path.GetFullPath(path);
+            yield return fs.Path.GetFullPath(path);
         }
     }
 }

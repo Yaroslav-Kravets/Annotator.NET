@@ -6,190 +6,364 @@
 
 namespace Annotator.NET.Services;
 
+using System.Globalization;
+using System.IO.Abstractions;
 using Annotator.NET.Models;
+using YamlDotNet.Core;
 using YamlDotNet.RepresentationModel;
 
 public static class YoloImporter
 {
     public static AnnotationProject ImportFromDataYaml(string dataYamlPath)
     {
-        var datasetRoot = Path.GetDirectoryName(Path.GetFullPath(dataYamlPath))
-                          ?? throw new InvalidOperationException("Invalid data.yaml path.");
+        ArgumentException.ThrowIfNullOrWhiteSpace(dataYamlPath);
 
-        using var reader = new StreamReader(dataYamlPath);
-        var yaml = new YamlStream();
-        yaml.Load(reader);
-        if (yaml.Documents.Count == 0)
+        var fs = AppIo.FileSystem;
+        var fullYamlPath = fs.Path.GetFullPath(dataYamlPath);
+        if (!fs.File.Exists(fullYamlPath))
         {
-            return new AnnotationProject();
+            throw Fail($"File not found: {dataYamlPath}");
         }
 
-        var root = (YamlMappingNode)yaml.Documents[0].RootNode;
-        var pathNode = GetScalar(root, "path");
-        if (!string.IsNullOrWhiteSpace(pathNode))
+        var root = LoadYamlRoot(fs, fullYamlPath);
+        var yamlDir = fs.Path.GetDirectoryName(fullYamlPath)
+                      ?? throw new InvalidOperationException("Invalid data.yaml path.");
+        var datasetRoot = ResolveDatasetRoot(fs, yamlDir, root);
+
+        var classes = ParseNames(root);
+        var project = new AnnotationProject { Classes = classes };
+        var knownClassIds = classes.Select(c => c.Id).ToHashSet();
+        var pathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var seenImages = new HashSet<string>(pathComparer);
+
+        ImportSplit(fs, datasetRoot, "train", GetNode(root, "train"), project, knownClassIds, seenImages);
+        ImportSplit(fs, datasetRoot, "val", GetNode(root, "val"), project, knownClassIds, seenImages);
+
+        if (project.Images.Count == 0)
         {
-            datasetRoot = Path.IsPathRooted(pathNode)
-                ? pathNode
-                : Path.GetFullPath(Path.Combine(Path.GetDirectoryName(dataYamlPath)!, pathNode));
+            throw Fail("No images were found in this YOLO dataset.");
         }
-
-        var project = new AnnotationProject { Classes = ParseNames(root) };
-
-        var trainSpec = GetNode(root, "train");
-        var valSpec = GetNode(root, "val");
-
-        ImportImages(project, datasetRoot, trainSpec);
-        ImportImages(project, datasetRoot, valSpec);
 
         return project;
     }
 
-    private static void ImportImages(AnnotationProject project, string datasetRoot, YamlNode? spec)
+    private static ProjectValidationException Fail(string message)
+    {
+        var vr = new ValidationResult();
+        vr.AddError(message);
+        return new ProjectValidationException(vr);
+    }
+
+    private static YamlMappingNode LoadYamlRoot(IFileSystem fs, string fullYamlPath)
+    {
+        try
+        {
+            using var stream = fs.File.OpenRead(fullYamlPath);
+            using var reader = new StreamReader(stream);
+            var yaml = new YamlStream();
+            yaml.Load(reader);
+            if (yaml.Documents.Count == 0 || yaml.Documents[0].RootNode is not YamlMappingNode mapping)
+            {
+                throw Fail("data.yaml must contain a non-empty YAML mapping.");
+            }
+
+            return mapping;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or YamlException)
+        {
+            throw Fail($"Could not read data.yaml: {ex.Message}");
+        }
+    }
+
+    private static string ResolveDatasetRoot(IFileSystem fs, string yamlDir, YamlMappingNode root)
+    {
+        var pathKey = new YamlScalarNode("path");
+        if (!root.Children.TryGetValue(pathKey, out var node))
+        {
+            return yamlDir;
+        }
+
+        if (node is not YamlScalarNode scalar)
+        {
+            throw Fail("data.yaml 'path' must be a string.");
+        }
+
+        var pathValue = scalar.Value?.Trim();
+        if (string.IsNullOrEmpty(pathValue))
+        {
+            return yamlDir;
+        }
+
+        return fs.Path.IsPathRooted(pathValue)
+            ? fs.Path.GetFullPath(pathValue)
+            : fs.Path.GetFullPath(fs.Path.Combine(yamlDir, pathValue));
+    }
+
+    private static List<LabelClass> ParseNames(YamlMappingNode root)
+    {
+        if (!root.Children.TryGetValue(new YamlScalarNode("names"), out var namesNode))
+        {
+            throw Fail("data.yaml is missing 'names'.");
+        }
+
+        var result = new List<LabelClass>();
+        if (namesNode is YamlSequenceNode seq)
+        {
+            for (var i = 0; i < seq.Children.Count; i++)
+            {
+                if (seq.Children[i] is not YamlScalarNode scalar || string.IsNullOrWhiteSpace(scalar.Value))
+                {
+                    throw Fail($"data.yaml names[{i}] is invalid or empty.");
+                }
+
+                result.Add(new LabelClass
+                {
+                    Id = i,
+                    Name = scalar.Value.Trim(),
+                    ColorArgb = ClassColors.ForId(i),
+                });
+            }
+        }
+        else if (namesNode is YamlMappingNode map)
+        {
+            var seenIds = new HashSet<int>();
+            foreach (var pair in map.Children)
+            {
+                if (pair.Key is not YamlScalarNode keyNode
+                    || !int.TryParse(keyNode.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id)
+                    || id < 0)
+                {
+                    throw Fail("data.yaml 'names' contains an invalid class id.");
+                }
+
+                if (!seenIds.Add(id))
+                {
+                    throw Fail($"data.yaml 'names' contains duplicate class id {id}.");
+                }
+
+                if (pair.Value is not YamlScalarNode valNode || string.IsNullOrWhiteSpace(valNode.Value))
+                {
+                    throw Fail($"data.yaml names[{id}] is invalid or empty.");
+                }
+
+                result.Add(new LabelClass
+                {
+                    Id = id,
+                    Name = valNode.Value.Trim(),
+                    ColorArgb = ClassColors.ForId(id),
+                });
+            }
+        }
+        else
+        {
+            throw Fail("data.yaml 'names' must be a list or id mapping.");
+        }
+
+        if (result.Count == 0)
+        {
+            throw Fail("data.yaml 'names' must contain at least one class.");
+        }
+
+        return result.OrderBy(c => c.Id).ToList();
+    }
+
+    private static void ImportSplit(
+        IFileSystem fs,
+        string datasetRoot,
+        string splitName,
+        YamlNode? spec,
+        AnnotationProject project,
+        HashSet<int> knownClassIds,
+        HashSet<string> seenImages)
     {
         if (spec is null)
         {
             return;
         }
 
-        foreach (var imagePath in ResolveImagePaths(datasetRoot, spec))
+        foreach (var fullImagePath in ResolveImagePaths(fs, datasetRoot, splitName, spec))
         {
-            var full = Path.GetFullPath(imagePath);
-            if (project.Images.Any(i => string.Equals(i.AbsolutePath, full, StringComparison.OrdinalIgnoreCase)))
+            if (!seenImages.Add(fullImagePath))
             {
                 continue;
             }
 
-            var item = new ImageItem { AbsolutePath = full };
-            var labelPath = LabelPathForImage(datasetRoot, full);
-            if (File.Exists(labelPath))
+            var item = new ImageItem { AbsolutePath = fullImagePath };
+            var labelPath = LabelPathForImage(fs, datasetRoot, fullImagePath);
+            if (fs.File.Exists(labelPath))
             {
-                foreach (var line in File.ReadAllLines(labelPath))
-                {
-                    if (string.IsNullOrWhiteSpace(line))
-                    {
-                        continue;
-                    }
-
-                    if (YoloFormat.TryParseLine(line.Trim(), out _, out var ann))
-                    {
-                        item.Annotations.Add(ann);
-                    }
-                }
+                ReadLabelsForImage(fs, labelPath, item, knownClassIds);
             }
 
             project.Images.Add(item);
         }
     }
 
-    private static List<LabelClass> ParseNames(YamlMappingNode root)
+    private static void ReadLabelsForImage(
+        IFileSystem fs,
+        string labelPath,
+        ImageItem item,
+        HashSet<int> knownClassIds)
     {
-        var result = new List<LabelClass>();
-        if (!root.Children.TryGetValue(new YamlScalarNode("names"), out var namesNode))
+        var labelFileName = fs.Path.GetFileName(labelPath);
+        string[] lines;
+        try
         {
-            return result;
+            lines = fs.File.ReadAllLines(labelPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw Fail($"{labelFileName}: could not read label file ({ex.Message}).");
         }
 
-        if (namesNode is YamlSequenceNode seq)
+        for (var i = 0; i < lines.Length; i++)
         {
-            for (var i = 0; i < seq.Children.Count; i++)
+            var trimmed = lines[i].Trim();
+            if (string.IsNullOrEmpty(trimmed))
             {
-                var name = ((YamlScalarNode)seq.Children[i]).Value ?? $"class{i}";
-                result.Add(new LabelClass { Id = i, Name = name, ColorArgb = ClassColors.ForId(i) });
+                continue;
             }
 
-            return result;
-        }
-
-        if (namesNode is YamlMappingNode map)
-        {
-            foreach (var pair in map.Children)
+            if (!YoloFormat.TryParseLine(trimmed, out var classId, out var ann, out var errorReason))
             {
-                var id = int.Parse(((YamlScalarNode)pair.Key).Value!);
-                var name = ((YamlScalarNode)pair.Value).Value ?? $"class{id}";
-                result.Add(new LabelClass { Id = id, Name = name, ColorArgb = ClassColors.ForId(id) });
+                throw Fail($"{labelFileName}, line {i + 1}: {errorReason}.");
             }
-        }
 
-        return result.OrderBy(c => c.Id).ToList();
+            if (!knownClassIds.Contains(classId))
+            {
+                throw Fail($"{labelFileName}, line {i + 1}: unknown class id {classId}.");
+            }
+
+            item.Annotations.Add(ann);
+        }
     }
 
-    private static IEnumerable<string> ResolveImagePaths(string datasetRoot, YamlNode spec)
+    private static IEnumerable<string> ResolveImagePaths(
+        IFileSystem fs,
+        string datasetRoot,
+        string splitName,
+        YamlNode spec)
     {
         if (spec is YamlScalarNode scalar)
         {
-            var value = scalar.Value ?? string.Empty;
+            var value = scalar.Value?.Trim() ?? string.Empty;
+            if (string.IsNullOrEmpty(value))
+            {
+                throw Fail($"data.yaml '{splitName}' path is empty.");
+            }
+
             if (value.EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
             {
-                var listFile = Path.IsPathRooted(value)
-                    ? value
-                    : Path.Combine(datasetRoot, value);
-                if (File.Exists(listFile))
-                {
-                    foreach (var line in File.ReadAllLines(listFile))
-                    {
-                        if (string.IsNullOrWhiteSpace(line))
-                        {
-                            continue;
-                        }
-
-                        var p = Path.IsPathRooted(line.Trim())
-                            ? line.Trim()
-                            : Path.Combine(datasetRoot, line.Trim());
-                        if (File.Exists(p))
-                        {
-                            yield return p;
-                        }
-                    }
-                }
-
-                yield break;
+                return ResolveImageListFile(fs, datasetRoot, splitName, value);
             }
 
-            var dir = Path.IsPathRooted(value) ? value : Path.Combine(datasetRoot, value);
-            if (Directory.Exists(dir))
+            var dir = fs.Path.IsPathRooted(value) ? value : fs.Path.Combine(datasetRoot, value);
+            if (!fs.Directory.Exists(dir))
             {
-                foreach (var file in ImageFileScanner.FromFolder(dir))
+                throw Fail($"data.yaml '{splitName}': folder not found ({dir}).");
+            }
+
+            var images = ImageFileScanner.FromFolder(dir).ToList();
+            foreach (var file in images)
+            {
+                if (fs.FileInfo.New(file).Length == 0)
                 {
-                    yield return file;
+                    throw Fail($"{fs.Path.GetFileName(file)}: image file is empty.");
                 }
             }
 
-            yield break;
+            return images;
         }
 
         if (spec is YamlSequenceNode list)
         {
+            var results = new List<string>();
             foreach (var child in list.Children)
             {
-                foreach (var p in ResolveImagePaths(datasetRoot, child))
-                {
-                    yield return p;
-                }
+                results.AddRange(ResolveImagePaths(fs, datasetRoot, splitName, child));
             }
+
+            return results;
         }
+
+        throw Fail($"data.yaml '{splitName}' must be a path or list of paths.");
     }
 
-    private static string LabelPathForImage(string datasetRoot, string imagePath)
+    private static List<string> ResolveImageListFile(
+        IFileSystem fs,
+        string datasetRoot,
+        string splitName,
+        string value)
     {
-        var rel = Path.GetRelativePath(datasetRoot, imagePath);
-        var parts = rel.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).ToList();
+        var listFile = fs.Path.IsPathRooted(value) ? value : fs.Path.Combine(datasetRoot, value);
+        if (!fs.File.Exists(listFile))
+        {
+            throw Fail($"data.yaml '{splitName}': image list file not found ({listFile}).");
+        }
+
+        var listName = fs.Path.GetFileName(listFile);
+        string[] lines;
+        try
+        {
+            lines = fs.File.ReadAllLines(listFile);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw Fail($"{listName}: could not read image list ({ex.Message}).");
+        }
+
+        var paths = new List<string>();
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var trimmed = lines[i].Trim();
+            if (string.IsNullOrEmpty(trimmed))
+            {
+                continue;
+            }
+
+            var path = fs.Path.IsPathRooted(trimmed)
+                ? fs.Path.GetFullPath(trimmed)
+                : fs.Path.GetFullPath(fs.Path.Combine(datasetRoot, trimmed));
+            if (!ImageFileScanner.IsSupportedImagePath(path))
+            {
+                throw Fail($"{listName}, line {i + 1}: unsupported image file '{trimmed}'.");
+            }
+
+            if (!fs.File.Exists(path))
+            {
+                throw Fail($"{listName}, line {i + 1}: image file not found '{trimmed}'.");
+            }
+
+            if (fs.FileInfo.New(path).Length == 0)
+            {
+                throw Fail($"{listName}, line {i + 1}: image file is empty '{trimmed}'.");
+            }
+
+            paths.Add(path);
+        }
+
+        return paths;
+    }
+
+    private static string LabelPathForImage(IFileSystem fs, string datasetRoot, string imagePath)
+    {
+        var rel = fs.Path.GetRelativePath(datasetRoot, imagePath);
+        var parts = rel.Split(fs.Path.DirectorySeparatorChar, fs.Path.AltDirectorySeparatorChar).ToList();
         var imagesIdx = parts.FindIndex(p => p.Equals("images", StringComparison.OrdinalIgnoreCase));
         if (imagesIdx >= 0)
         {
             parts[imagesIdx] = "labels";
         }
 
-        var labelRel = Path.Combine(parts.ToArray());
-        var labelDir = Path.GetDirectoryName(labelRel) ?? "labels";
-        var baseName = Path.GetFileNameWithoutExtension(imagePath) + ".txt";
-        return Path.Combine(datasetRoot, labelDir, baseName);
-    }
+        var labelRel = fs.Path.Combine(parts.ToArray());
+        var labelDir = fs.Path.GetDirectoryName(labelRel);
+        if (string.IsNullOrEmpty(labelDir))
+        {
+            labelDir = "labels";
+        }
 
-    private static string? GetScalar(YamlMappingNode root, string key)
-    {
-        return root.Children.TryGetValue(new YamlScalarNode(key), out var node) && node is YamlScalarNode s
-            ? s.Value
-            : null;
+        var baseName = fs.Path.GetFileNameWithoutExtension(imagePath) + ".txt";
+        return fs.Path.Combine(datasetRoot, labelDir, baseName);
     }
 
     private static YamlNode? GetNode(YamlMappingNode root, string key)

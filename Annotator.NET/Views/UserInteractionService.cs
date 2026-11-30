@@ -20,17 +20,28 @@ public sealed class UserInteractionService : IUserInteractionService
 
     private readonly Window owner;
 
-    public UserInteractionService(Window owner) => this.owner = owner;
+    public UserInteractionService(Window owner)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        this.owner = owner;
+    }
 
     public async Task ShowValidationAsync(string title, ValidationResult result)
     {
+        ArgumentNullException.ThrowIfNull(title);
+        ArgumentNullException.ThrowIfNull(result);
+
         var lines = result.Errors.Concat(result.Warnings.Select(w => $"(warning) {w}")).ToList();
         var body = string.Join(Environment.NewLine, lines);
         await this.ShowAcknowledgmentAsync(title, body, lines.Count > 4, scrollMaxHeight: 160);
     }
 
     public Task<bool> ConfirmAsync(string title, string message)
-        => this.ShowYesNoAsync(title, message);
+    {
+        ArgumentNullException.ThrowIfNull(title);
+        ArgumentNullException.ThrowIfNull(message);
+        return this.ShowYesNoAsync(title, message);
+    }
 
     private async Task ShowAcknowledgmentAsync(string title, string message, bool scroll, double scrollMaxHeight)
     {
