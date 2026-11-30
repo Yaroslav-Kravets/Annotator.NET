@@ -18,9 +18,9 @@ The **toolbar** under the menu uses **icons**; hover an icon for its action and 
 
 **Edit classes:** click **Edit classes...** under that list, or choose **Classes → Edit classes...**. The dialog can add a class (`class0`, `class1`, … with a default color), rename it, change its color, or remove it. **Remove** is unavailable when only one class remains. Removing a class that any annotation still uses is blocked with a message; otherwise a **Yes/No** confirmation runs. **OK** applies the edits as one undo step. **Cancel** discards them.
 
-**Export classes:** menu **Classes → Export classes…** — any file name ending in `.annotator-classes.json` (unavailable until classes have changed since the last successful export or import).
+**Export classes:** menu **Classes → Export classes…** — any file name ending in `.annotator-classes.json` (available whenever at least one class exists).
 
-**Import classes:** **Classes → Import classes…** — the app validates the file, then asks **Replace** (all classes) or **Merge** (same ids updated, new ids added). Replace is blocked if any annotation still uses a class id that would disappear.
+**Import classes:** **Classes → Import classes…** — unavailable once any image has at least one annotation. When allowed, the app validates the file, then asks **Replace** (all classes) or **Merge** (same ids updated, new ids added). Replace is blocked if any annotation still uses a class id that would disappear.
 
 ## Annotation tools
 

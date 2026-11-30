@@ -246,6 +246,8 @@ public partial class MainViewModel : ObservableObject
         this.ClassesDirty = this.history.AreClassesDirty;
         this.UndoCommand.NotifyCanExecuteChanged();
         this.RedoCommand.NotifyCanExecuteChanged();
+        this.SaveClassesCommand.NotifyCanExecuteChanged();
+        this.LoadClassesCommand.NotifyCanExecuteChanged();
     }
 
     private void RestoreSnapshot(AnnotationProject snapshot)
@@ -337,7 +339,10 @@ public partial class MainViewModel : ObservableObject
 
     private bool CanExportYolo() => this.Project.Images.Count > 0 && this.CanLeaveImage();
 
-    private bool CanSaveClasses() => this.ClassesDirty && this.Classes.Count > 0 && this.CanLeaveImage();
+    private bool CanSaveClasses() => this.Classes.Count > 0 && this.CanLeaveImage();
+
+    private bool CanLoadClasses() =>
+        this.CanLeaveImage() && !this.Project.Images.Any(i => i.Annotations.Count > 0);
 
     private bool CanDeleteSelectedAnnotation() =>
         this.SelectedAnnotation is not null && this.CanLeaveImage();
@@ -517,9 +522,14 @@ public partial class MainViewModel : ObservableObject
         this.MarkClassesClean();
     }
 
-    [RelayCommand(CanExecute = nameof(CanLeaveImage))]
+    [RelayCommand(CanExecute = nameof(CanLoadClasses))]
     private async Task LoadClassesAsync()
     {
+        if (!this.CanLoadClasses())
+        {
+            return;
+        }
+
         if (this.dialogs is null || this.ui is null)
         {
             return;

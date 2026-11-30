@@ -25,6 +25,7 @@ public class CommandAvailabilityTests
         Assert.False(vm.ExportYoloCommand.CanExecute(null));
         Assert.False(vm.DeleteSelectedAnnotationCommand.CanExecute(null));
         Assert.False(vm.SaveClassesCommand.CanExecute(null));
+        Assert.True(vm.LoadClassesCommand.CanExecute(null));
         Assert.False(vm.HasCurrentImage);
     }
 
@@ -39,6 +40,17 @@ public class CommandAvailabilityTests
         Assert.True(vm.SaveProjectCommand.CanExecute(null));
         Assert.True(vm.SaveClassesCommand.CanExecute(null));
         Assert.True(vm.EditClassesCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public void Export_classes_stays_enabled_when_classes_are_clean()
+    {
+        var vm = new MainViewModel();
+        vm.AddClassCommand.Execute(null);
+        vm.MarkClassesClean();
+
+        Assert.False(vm.ClassesDirty);
+        Assert.True(vm.SaveClassesCommand.CanExecute(null));
     }
 
     [AvaloniaFact]
@@ -59,6 +71,31 @@ public class CommandAvailabilityTests
 
         vm.SelectedRow = null;
         Assert.False(vm.DeleteSelectedAnnotationCommand.CanExecute(null));
+    }
+
+    [AvaloniaFact]
+    public async Task Import_classes_disabled_while_annotations_exist()
+    {
+        var path = WriteTempPng();
+        var vm = new MainViewModel();
+        vm.AttachServices(new StubFileDialogService(), new StubUserInteractionService { ConfirmResult = true });
+        vm.AddClassCommand.Execute(null);
+        vm.AddImages(new[] { path });
+        Assert.True(vm.LoadClassesCommand.CanExecute(null));
+
+        vm.CommitAnnotation(new Annotation
+        {
+            Kind = AnnotationKind.Box,
+            Box = new NormalizedBox { X = 0.1, Y = 0.1, Width = 0.2, Height = 0.2 },
+        });
+        Assert.False(vm.LoadClassesCommand.CanExecute(null));
+        Assert.True(vm.SaveClassesCommand.CanExecute(null));
+
+        vm.SelectAnnotation(vm.SelectedRow!.Item.Annotations[0]);
+        await vm.DeleteSelectedAnnotationCommand.ExecuteAsync(null);
+
+        Assert.Empty(vm.SelectedRow.Item.Annotations);
+        Assert.True(vm.LoadClassesCommand.CanExecute(null));
     }
 
     [AvaloniaFact]
