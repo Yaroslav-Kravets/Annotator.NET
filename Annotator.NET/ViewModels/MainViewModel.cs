@@ -440,26 +440,29 @@ public partial class MainViewModel : ObservableObject
             return;
         }
 
-        this.Project.Classes = this.Classes.ToList();
-        if (!string.IsNullOrWhiteSpace(this.ProjectFilePath))
+        await this.RunFileOperationAsync("Could not save project", "Save project failed", async () =>
         {
-            ProjectStore.Save(this.Project, this.ProjectFilePath);
-            this.StatusText = $"Saved {this.ProjectFilePath}";
+            this.Project.Classes = this.Classes.ToList();
+            if (!string.IsNullOrWhiteSpace(this.ProjectFilePath))
+            {
+                ProjectStore.Save(this.Project, this.ProjectFilePath);
+                this.StatusText = $"Saved {this.ProjectFilePath}";
+                this.MarkProjectClean();
+                return;
+            }
+
+            var baseName = FileFormat.SuggestedBaseName(this.ProjectFilePath, "untitled", FileFormat.ProjectExtension);
+            var path = await this.dialogs.SaveProjectPathAsync(baseName, this.ProjectFilePath);
+            if (path is null)
+            {
+                return;
+            }
+
+            ProjectStore.Save(this.Project, path);
+            this.ProjectFilePath = path;
+            this.StatusText = $"Saved {path}";
             this.MarkProjectClean();
-            return;
-        }
-
-        var baseName = FileFormat.SuggestedBaseName(this.ProjectFilePath, "untitled", FileFormat.ProjectExtension);
-        var path = await this.dialogs.SaveProjectPathAsync(baseName, this.ProjectFilePath);
-        if (path is null)
-        {
-            return;
-        }
-
-        ProjectStore.Save(this.Project, path);
-        this.ProjectFilePath = path;
-        this.StatusText = $"Saved {path}";
-        this.MarkProjectClean();
+        });
     }
 
     [RelayCommand(CanExecute = nameof(CanLeaveImage))]
@@ -481,7 +484,7 @@ public partial class MainViewModel : ObservableObject
             return;
         }
 
-        try
+        await this.RunFileOperationAsync("Could not load project", "Load project failed", async () =>
         {
             var (loaded, validation) = ProjectStore.Load(path);
             this.ApplyProject(loaded, markProjectDirty: false);
@@ -494,11 +497,7 @@ public partial class MainViewModel : ObservableObject
             {
                 await this.ui.ShowValidationAsync("Load project — warnings", validation);
             }
-        }
-        catch (ProjectValidationException ex)
-        {
-            await this.ui.ShowValidationAsync("Could not load project", ex.Result);
-        }
+        });
     }
 
     [RelayCommand(CanExecute = nameof(CanSaveClasses))]
@@ -509,18 +508,21 @@ public partial class MainViewModel : ObservableObject
             return;
         }
 
-        this.Project.Classes = this.Classes.ToList();
-        var baseName = FileFormat.SuggestedBaseName(this.ClassesFilePath, "untitled", FileFormat.ClassesExtension);
-        var path = await this.dialogs.SaveClassesPathAsync(baseName);
-        if (path is null)
+        await this.RunFileOperationAsync("Could not export classes", "Export classes failed", async () =>
         {
-            return;
-        }
+            this.Project.Classes = this.Classes.ToList();
+            var baseName = FileFormat.SuggestedBaseName(this.ClassesFilePath, "untitled", FileFormat.ClassesExtension);
+            var path = await this.dialogs.SaveClassesPathAsync(baseName);
+            if (path is null)
+            {
+                return;
+            }
 
-        ClassStore.Save(this.Classes, path);
-        this.ClassesFilePath = path;
-        this.StatusText = $"Exported classes to {path}";
-        this.MarkClassesClean();
+            ClassStore.Save(this.Classes, path);
+            this.ClassesFilePath = path;
+            this.StatusText = $"Exported classes to {path}";
+            this.MarkClassesClean();
+        });
     }
 
     [RelayCommand(CanExecute = nameof(CanLoadClasses))]
@@ -542,7 +544,7 @@ public partial class MainViewModel : ObservableObject
             return;
         }
 
-        try
+        await this.RunFileOperationAsync("Could not import classes", "Import classes failed", async () =>
         {
             var (file, validation) = ClassStore.Load(path);
             var replace = await this.ui.ConfirmAsync(
@@ -564,11 +566,7 @@ public partial class MainViewModel : ObservableObject
             {
                 await this.ui.ShowValidationAsync("Import classes — warnings", validation);
             }
-        }
-        catch (ProjectValidationException ex)
-        {
-            await this.ui.ShowValidationAsync("Could not import classes", ex.Result);
-        }
+        });
     }
 
     public void ApplyEditedClasses(IReadOnlyList<LabelClass> classes)
@@ -599,9 +597,13 @@ public partial class MainViewModel : ObservableObject
             return;
         }
 
-        this.Project.Classes = this.Classes.ToList();
-        YoloExporter.Export(this.Project, folder);
-        this.StatusText = $"Exported YOLO dataset to {folder}";
+        await this.RunFileOperationAsync("Could not export YOLO dataset", "YOLO export failed", () =>
+        {
+            this.Project.Classes = this.Classes.ToList();
+            YoloExporter.Export(this.Project, folder);
+            this.StatusText = $"Exported YOLO dataset to {folder}";
+            return Task.CompletedTask;
+        });
     }
 
     [RelayCommand(CanExecute = nameof(CanLeaveImage))]
@@ -623,7 +625,7 @@ public partial class MainViewModel : ObservableObject
             return;
         }
 
-        try
+        await this.RunFileOperationAsync("Could not import YOLO dataset", "YOLO import failed", () =>
         {
             var imported = YoloImporter.ImportFromDataYaml(yaml);
             var pathBefore = this.ProjectFilePath;
@@ -634,11 +636,34 @@ public partial class MainViewModel : ObservableObject
             }
 
             this.StatusText = $"Imported {this.Project.Images.Count} images from {yaml}";
+            return Task.CompletedTask;
+        });
+    }
+
+    private async Task RunFileOperationAsync(string errorTitle, string failureStatus, Func<Task> operation)
+    {
+        try
+        {
+            await operation();
         }
         catch (ProjectValidationException ex)
         {
-            await this.ui.ShowValidationAsync("Could not import YOLO dataset", ex.Result);
-            this.StatusText = "YOLO import failed";
+            await this.ReportFileOperationFailureAsync(errorTitle, failureStatus, ex.Result);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            var vr = new ValidationResult();
+            vr.AddError(ex.Message);
+            await this.ReportFileOperationFailureAsync(errorTitle, failureStatus, vr);
+        }
+    }
+
+    private async Task ReportFileOperationFailureAsync(string errorTitle, string failureStatus, ValidationResult result)
+    {
+        this.StatusText = failureStatus;
+        if (this.ui is not null)
+        {
+            await this.ui.ShowValidationAsync(errorTitle, result);
         }
     }
 

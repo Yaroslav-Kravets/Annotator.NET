@@ -12,6 +12,16 @@ internal sealed class StubFileDialogService : IFileDialogService
 {
     public Func<string?>? SaveProjectPath { get; set; }
 
+    public string? LoadProjectPath { get; set; }
+
+    public string? SaveClassesPath { get; set; }
+
+    public string? LoadClassesPath { get; set; }
+
+    public string? ExportFolderPath { get; set; }
+
+    public string? DataYamlPath { get; set; }
+
     public Task<IReadOnlyList<string>> PickImageFilesAsync() =>
         Task.FromResult<IReadOnlyList<string>>(Array.Empty<string>());
 
@@ -21,18 +31,14 @@ internal sealed class StubFileDialogService : IFileDialogService
         Task.FromResult(this.SaveProjectPath?.Invoke());
 
     public Task<string?> LoadProjectPathAsync(string? currentProjectPath = null) =>
-        Task.FromResult<string?>(null);
+        Task.FromResult(this.LoadProjectPath);
 
     public Task<string?> SaveClassesPathAsync(string? suggestedBaseName) =>
-        Task.FromResult<string?>(null);
-
-    public string? LoadClassesPath { get; set; }
+        Task.FromResult(this.SaveClassesPath);
 
     public Task<string?> LoadClassesPathAsync() => Task.FromResult(this.LoadClassesPath);
 
-    public Task<string?> PickExportFolderAsync() => Task.FromResult<string?>(null);
-
-    public string? DataYamlPath { get; set; }
+    public Task<string?> PickExportFolderAsync() => Task.FromResult(this.ExportFolderPath);
 
     public Task<string?> PickDataYamlAsync() => Task.FromResult(this.DataYamlPath);
 }
