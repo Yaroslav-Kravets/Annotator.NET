@@ -26,7 +26,9 @@ internal sealed class StubFileDialogService : IFileDialogService
     public Task<string?> SaveClassesPathAsync(string? suggestedBaseName) =>
         Task.FromResult<string?>(null);
 
-    public Task<string?> LoadClassesPathAsync() => Task.FromResult<string?>(null);
+    public string? LoadClassesPath { get; set; }
+
+    public Task<string?> LoadClassesPathAsync() => Task.FromResult(this.LoadClassesPath);
 
     public Task<string?> PickExportFolderAsync() => Task.FromResult<string?>(null);
 

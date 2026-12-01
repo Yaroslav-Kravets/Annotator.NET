@@ -550,14 +550,6 @@ public partial class MainViewModel : ObservableObject
                 "Replace all existing classes? (Yes = replace, No = merge by id)");
             if (replace)
             {
-                if (!this.CanReplaceClasses(file.Classes))
-                {
-                    var vr = new ValidationResult();
-                    vr.AddError("Cannot replace: some annotations use class ids that are not in this file.");
-                    await this.ui.ShowValidationAsync("Import classes", vr);
-                    return;
-                }
-
                 this.Edit(() => this.ReplaceClasses(file.Classes));
             }
             else
@@ -587,24 +579,7 @@ public partial class MainViewModel : ObservableObject
             throw new ArgumentException("Class list must not be empty.", nameof(classes));
         }
 
-        var selectedId = this.SelectedClassId;
-        this.Edit(() =>
-        {
-            this.Classes.Clear();
-            foreach (var source in classes.OrderBy(c => c.Id))
-            {
-                this.Classes.Add(new LabelClass
-                {
-                    Id = source.Id,
-                    Name = source.Name,
-                    ColorArgb = source.ColorArgb,
-                });
-            }
-
-            this.Project.Classes = this.Classes.ToList();
-            var selected = this.Classes.FirstOrDefault(c => c.Id == selectedId) ?? this.Classes[0];
-            this.SelectedClassItem = selected;
-        });
+        this.Edit(() => this.ReplaceClasses(classes));
     }
 
     internal IReadOnlySet<int> AnnotationClassIds()
@@ -807,42 +782,34 @@ public partial class MainViewModel : ObservableObject
 
     private void MergeClasses(IEnumerable<LabelClass> incoming)
     {
+        var merged = this.Classes.ToDictionary(c => c.Id);
         foreach (var c in incoming)
         {
-            var existing = this.Classes.FirstOrDefault(x => x.Id == c.Id);
-            if (existing is not null)
-            {
-                existing.Name = c.Name;
-                existing.ColorArgb = c.ColorArgb;
-            }
-            else
-            {
-                this.Classes.Add(c);
-            }
+            merged[c.Id] = c;
         }
 
-        this.Project.Classes = this.Classes.ToList();
-        this.SelectedClassItem = this.Classes.FirstOrDefault(c => c.Id == this.SelectedClassId);
-        this.SaveClassesCommand.NotifyCanExecuteChanged();
+        this.ReplaceClasses(merged.Values);
     }
 
     private void ReplaceClasses(IEnumerable<LabelClass> incoming)
     {
+        var selectedId = this.SelectedClassId;
         this.Classes.Clear();
-        foreach (var c in incoming.OrderBy(c => c.Id))
+        foreach (var source in incoming.OrderBy(c => c.Id))
         {
-            this.Classes.Add(c);
+            this.Classes.Add(new LabelClass
+            {
+                Id = source.Id,
+                Name = source.Name,
+                ColorArgb = source.ColorArgb,
+            });
         }
 
         this.Project.Classes = this.Classes.ToList();
         this.EnsureDefaultClass();
+        this.SelectedClassItem = this.Classes.FirstOrDefault(c => c.Id == selectedId)
+            ?? this.Classes.FirstOrDefault();
         this.SaveClassesCommand.NotifyCanExecuteChanged();
-    }
-
-    private bool CanReplaceClasses(List<LabelClass> incoming)
-    {
-        var ids = incoming.Select(c => c.Id).ToHashSet();
-        return this.Project.Images.SelectMany(i => i.Annotations).All(a => ids.Contains(a.ClassId));
     }
 
     internal void AddImages(IEnumerable<string> paths)

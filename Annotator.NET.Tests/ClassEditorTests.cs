@@ -6,7 +6,9 @@
 
 namespace Annotator.NET.Tests;
 
+using Annotator.NET.FileSystem.TestSupport;
 using Annotator.NET.Models;
+using Annotator.NET.Services;
 using Annotator.NET.ViewModels;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media;
@@ -149,6 +151,69 @@ public class ClassEditorTests
 
         Assert.False(vm.IsDirty);
         Assert.False(vm.ClassesDirty);
+    }
+
+    [AvaloniaFact]
+    public async Task Import_classes_merge_replaces_entries_sorts_by_id_and_notifies_collection_changed()
+    {
+        using var scope = new AppIoTestScope();
+        var path = InMemoryFileSystem.PreparePath(scope.FileSystem, "merge.annotator-classes.json");
+        ClassStore.Save(
+            [
+                new LabelClass { Id = 2, Name = "wasp", ColorArgb = "#FFABCDEF" },
+                new LabelClass { Id = 0, Name = "bee", ColorArgb = "#FF010203" },
+            ],
+            path);
+
+        var vm = new MainViewModel();
+        vm.AttachServices(
+            new StubFileDialogService { LoadClassesPath = path },
+            new StubUserInteractionService { ConfirmResult = false });
+        vm.AddClassCommand.Execute(null);
+        var originalInstance = vm.Classes[0];
+        var collectionChangedCount = 0;
+        vm.Classes.CollectionChanged += (_, _) => collectionChangedCount++;
+
+        await vm.LoadClassesCommand.ExecuteAsync(null);
+
+        Assert.True(collectionChangedCount > 0);
+        Assert.Equal(2, vm.Classes.Count);
+        Assert.Equal(0, vm.Classes[0].Id);
+        Assert.Equal("bee", vm.Classes[0].Name);
+        Assert.Equal("#FF010203", vm.Classes[0].ColorArgb);
+        Assert.NotSame(originalInstance, vm.Classes[0]);
+        Assert.Equal(2, vm.Classes[1].Id);
+        Assert.Equal("wasp", vm.Classes[1].Name);
+        Assert.Equal(0, vm.SelectedClassId);
+        Assert.Same(vm.Classes[0], vm.SelectedClassItem);
+        Assert.False(vm.ClassesDirty);
+        Assert.True(vm.IsDirty);
+    }
+
+    [AvaloniaFact]
+    public async Task Import_classes_replace_replaces_all_classes_and_syncs_selected_class()
+    {
+        using var scope = new AppIoTestScope();
+        var path = InMemoryFileSystem.PreparePath(scope.FileSystem, "replace.annotator-classes.json");
+        ClassStore.Save(
+            [
+                new LabelClass { Id = 5, Name = "flower", ColorArgb = "#FF112233" },
+            ],
+            path);
+
+        var vm = new MainViewModel();
+        vm.AttachServices(
+            new StubFileDialogService { LoadClassesPath = path },
+            new StubUserInteractionService { ConfirmResult = true });
+        vm.AddClassCommand.Execute(null);
+
+        await vm.LoadClassesCommand.ExecuteAsync(null);
+
+        Assert.Single(vm.Classes);
+        Assert.Equal(5, vm.Classes[0].Id);
+        Assert.Equal("flower", vm.Classes[0].Name);
+        Assert.Equal(5, vm.SelectedClassId);
+        Assert.Same(vm.Classes[0], vm.SelectedClassItem);
     }
 
     private static ClassEditorViewModel Create(params LabelClass[] classes)
