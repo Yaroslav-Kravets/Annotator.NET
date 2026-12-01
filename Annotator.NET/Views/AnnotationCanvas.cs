@@ -90,6 +90,8 @@ public class AnnotationCanvas : Control
     private double panDragStartX;
     private double panDragStartY;
     private INotifyCollectionChanged? watchedClasses;
+    private INotifyCollectionChanged? watchedAnnotations;
+    private bool isAttachedToVisualTree;
 
     public Bitmap? Image
     {
@@ -129,7 +131,8 @@ public class AnnotationCanvas : Control
 
     static AnnotationCanvas()
     {
-        AnnotationsProperty.Changed.AddClassHandler<AnnotationCanvas>((c, _) => c.InvalidateVisual());
+        AnnotationsProperty.Changed.AddClassHandler<AnnotationCanvas>(
+            (c, e) => c.WatchCollection(ref c.watchedAnnotations, e.NewValue));
         ImageProperty.Changed.AddClassHandler<AnnotationCanvas>((c, _) =>
         {
             c.zoom = FitZoom;
@@ -141,19 +144,26 @@ public class AnnotationCanvas : Control
             c.ViewTransformChanged?.Invoke(c, EventArgs.Empty);
         });
         AffectsRender<AnnotationCanvas>(ToolProperty, ClassIdProperty, SelectedAnnotationProperty, LabelClassesProperty);
-        LabelClassesProperty.Changed.AddClassHandler<AnnotationCanvas>((c, e) => c.WatchClasses(e.NewValue));
+        LabelClassesProperty.Changed.AddClassHandler<AnnotationCanvas>(
+            (c, e) => c.WatchCollection(ref c.watchedClasses, e.NewValue));
         ToolProperty.Changed.AddClassHandler<AnnotationCanvas>((c, e) =>
         {
             if (e.NewValue is not EditorTool.Polygon)
             {
                 c.polygonCursor = null;
             }
+
+            c.UpdateMarchingAnts();
         });
     }
 
     public double Zoom => this.zoom;
 
     public bool HasOpenPolygon => this.polygonDraft.Count > 0;
+
+    internal bool IsMarchingAntsRunning => this.marchingAntsRunning;
+
+    internal event EventHandler? VisualInvalidated;
 
     public double HorizontalExtent => this.MeasuredExtent(horizontal: true);
 
@@ -225,14 +235,20 @@ public class AnnotationCanvas : Control
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        this.isAttachedToVisualTree = true;
         this.Focusable = true;
         this.ClipToBounds = true;
-        this.WatchClasses(this.LabelClasses);
+        this.WatchCollection(ref this.watchedClasses, this.LabelClasses);
+        this.WatchCollection(ref this.watchedAnnotations, this.Annotations);
+        this.UpdateMarchingAnts();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
-        this.WatchClasses(null);
+        this.isAttachedToVisualTree = false;
+        this.StopAndReleaseMarchingAnts();
+        this.WatchCollection(ref this.watchedClasses, null);
+        this.WatchCollection(ref this.watchedAnnotations, null);
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -361,6 +377,7 @@ public class AnnotationCanvas : Control
         {
             this.dragStart = p;
             this.dragCurrent = p;
+            this.UpdateMarchingAnts();
             return;
         }
 
@@ -388,6 +405,7 @@ public class AnnotationCanvas : Control
             }
 
             this.polygonDraft.Add(p);
+            this.UpdateMarchingAnts();
             this.NotifyOpenPolygonChanged();
             this.InvalidateVisual();
         }
@@ -513,6 +531,7 @@ public class AnnotationCanvas : Control
         this.editHandleIndex = -1;
         this.editStartBox = null;
         this.editStartPolygon = null;
+        this.UpdateMarchingAnts();
         this.InvalidateVisual();
     }
 
@@ -534,6 +553,7 @@ public class AnnotationCanvas : Control
         if (e.Key == Key.Back && this.Tool == EditorTool.Polygon && this.polygonDraft.Count > 0)
         {
             this.polygonDraft.RemoveAt(this.polygonDraft.Count - 1);
+            this.UpdateMarchingAnts();
             this.NotifyOpenPolygonChanged();
             this.InvalidateVisual();
             e.Handled = true;
@@ -545,6 +565,7 @@ public class AnnotationCanvas : Control
             this.polygonCursor = null;
             this.dragStart = null;
             this.dragCurrent = null;
+            this.UpdateMarchingAnts();
             this.NotifyOpenPolygonChanged();
             this.InvalidateVisual();
         }
@@ -570,10 +591,6 @@ public class AnnotationCanvas : Control
 
     public override void Render(DrawingContext context)
     {
-        var previewActive = (this.Tool == EditorTool.Box && this.dragStart is not null)
-            || (this.Tool == EditorTool.Polygon && this.polygonDraft.Count > 0);
-        this.SyncMarchingAnts(previewActive);
-
         base.Render(context);
         using (context.PushClip(new Rect(this.Bounds.Size)))
         {
@@ -726,6 +743,12 @@ public class AnnotationCanvas : Control
         draw(white);
     }
 
+    private bool IsPreviewActive =>
+        (this.Tool == EditorTool.Box && this.dragStart is not null)
+        || (this.Tool == EditorTool.Polygon && this.polygonDraft.Count > 0);
+
+    private void UpdateMarchingAnts() => this.SyncMarchingAnts(this.isAttachedToVisualTree && this.IsPreviewActive);
+
     private void SyncMarchingAnts(bool active)
     {
         if (!active)
@@ -743,15 +766,29 @@ public class AnnotationCanvas : Control
         if (this.marchingAnts is null)
         {
             this.marchingAnts = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
-            this.marchingAnts.Tick += (_, _) =>
-            {
-                this.marchingAntOffset = (this.marchingAntOffset + 1) % 8;
-                this.InvalidateVisual();
-            };
+            this.marchingAnts.Tick += this.OnMarchingAntsTick;
         }
 
         this.marchingAnts.Start();
         this.marchingAntsRunning = true;
+    }
+
+    private void StopAndReleaseMarchingAnts()
+    {
+        if (this.marchingAnts is not null)
+        {
+            this.marchingAnts.Stop();
+            this.marchingAnts.Tick -= this.OnMarchingAntsTick;
+            this.marchingAnts = null;
+        }
+
+        this.marchingAntsRunning = false;
+    }
+
+    private void OnMarchingAntsTick(object? sender, EventArgs e)
+    {
+        this.marchingAntOffset = (this.marchingAntOffset + 1) % 8;
+        this.InvalidateVisual();
     }
 
     private static bool IsWithinCloseSnap(Point a, Point b)
@@ -835,6 +872,7 @@ public class AnnotationCanvas : Control
         var ann = new Annotation { ClassId = this.ClassId, Kind = AnnotationKind.Polygon, PolygonPoints = pts };
         this.polygonDraft.Clear();
         this.polygonCursor = null;
+        this.UpdateMarchingAnts();
         this.NotifyOpenPolygonChanged();
         this.PublishNewAnnotation(ann);
         this.InvalidateVisual();
@@ -1407,24 +1445,30 @@ public class AnnotationCanvas : Control
         return BrushForHex(hex);
     }
 
-    private void WatchClasses(object? value)
+    private void WatchCollection(ref INotifyCollectionChanged? watched, object? value)
     {
-        if (this.watchedClasses is not null)
+        if (watched is not null)
         {
-            this.watchedClasses.CollectionChanged -= this.OnClassesChanged;
-            this.watchedClasses = null;
+            watched.CollectionChanged -= this.OnCollectionChanged;
+            watched = null;
         }
 
         if (value is INotifyCollectionChanged next)
         {
-            next.CollectionChanged += this.OnClassesChanged;
-            this.watchedClasses = next;
+            next.CollectionChanged += this.OnCollectionChanged;
+            watched = next;
         }
 
-        this.InvalidateVisual();
+        this.RequestRedraw();
     }
 
-    private void OnClassesChanged(object? sender, NotifyCollectionChangedEventArgs e) => this.InvalidateVisual();
+    private void OnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e) => this.RequestRedraw();
+
+    private void RequestRedraw()
+    {
+        this.VisualInvalidated?.Invoke(this, EventArgs.Empty);
+        this.InvalidateVisual();
+    }
 
     private static IBrush BrushForHex(string? hex)
     {
