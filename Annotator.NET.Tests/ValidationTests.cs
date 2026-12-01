@@ -64,4 +64,84 @@ public class ValidationTests
         var ex = Assert.Throws<ProjectValidationException>(() => ProjectStore.Load("/tmp/foo.json"));
         Assert.Contains("annotator.json", ex.Message);
     }
+
+    [Fact]
+    public void ProjectValidator_uses_AppIo_filesystem_for_image_existence_warning()
+    {
+        using var scope = new AppIoTestScope();
+        var existingPath = InMemoryFileSystem.PreparePath(scope.FileSystem, "imgs", "present.png");
+        scope.FileSystem.File.WriteAllBytes(existingPath, [1, 2, 3]);
+        var missingPath = InMemoryFileSystem.UnderRoot(scope.FileSystem, "imgs", "missing.png");
+
+        var project = new AnnotationProject
+        {
+            Classes = [new LabelClass { Id = 0, Name = "cat", ColorArgb = "#FF4FC3F7" }],
+            Images =
+            [
+                new ImageItem { AbsolutePath = existingPath },
+                new ImageItem { AbsolutePath = missingPath },
+            ],
+        };
+
+        var result = ProjectValidator.Validate(project);
+
+        Assert.True(result.IsValid);
+        Assert.Single(result.Warnings);
+        Assert.Contains("missing.png", result.Warnings[0], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ProjectStore_load_rejects_null_arrays_and_null_elements_without_throwing()
+    {
+        using var scope = new AppIoTestScope();
+        var fs = scope.FileSystem;
+
+        var nullElementsPath = InMemoryFileSystem.PreparePath(fs, "null-elements.annotator.json");
+        var nullElementsJson = """
+            {
+              "version": 1,
+              "classes": [null, { "id": 0, "name": "cat", "colorArgb": "#FF4FC3F7" }],
+              "images": [null, { "absolutePath": "/data/a.png", "annotations": [null] }]
+            }
+            """;
+        fs.File.WriteAllText(nullElementsPath, nullElementsJson);
+
+        var ex1 = Assert.Throws<ProjectValidationException>(() => ProjectStore.Load(nullElementsPath));
+        Assert.NotEmpty(ex1.Result.Errors);
+
+        var nullPropsPath = InMemoryFileSystem.PreparePath(fs, "null-props.annotator.json");
+        var nullPropsJson = """
+            {
+              "version": 1,
+              "classes": [{ "id": 0, "name": "cat", "colorArgb": "#FF4FC3F7" }],
+              "images": [
+                { "absolutePath": "/data/a.png", "annotations": null },
+                {
+                  "absolutePath": "/data/b.png",
+                  "annotations": [{ "classId": 0, "kind": 1, "polygonPoints": null }]
+                }
+              ]
+            }
+            """;
+        fs.File.WriteAllText(nullPropsPath, nullPropsJson);
+
+        var ex2 = Assert.Throws<ProjectValidationException>(() => ProjectStore.Load(nullPropsPath));
+        Assert.True(ex2.Result.Errors.Count >= 2);
+    }
+
+    [Fact]
+    public void ProjectValidator_rejects_negative_class_id_and_null_project()
+    {
+        Assert.Throws<ArgumentNullException>(() => ProjectValidator.Validate(null!));
+
+        var project = new AnnotationProject
+        {
+            Classes = [new LabelClass { Id = -1, Name = "bad", ColorArgb = "#FF4FC3F7" }],
+        };
+
+        var result = ProjectValidator.Validate(project);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, e => e.Contains("-1", StringComparison.Ordinal));
+    }
 }
