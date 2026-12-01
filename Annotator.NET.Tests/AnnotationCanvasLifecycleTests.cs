@@ -7,6 +7,7 @@
 namespace Annotator.NET.Tests;
 
 using System.Collections.ObjectModel;
+using Annotator.NET.FileSystem.TestSupport;
 using Annotator.NET.Models;
 using Annotator.NET.ViewModels;
 using Annotator.NET.Views;
@@ -17,6 +18,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Xunit;
 
 public class AnnotationCanvasLifecycleTests
@@ -166,6 +168,76 @@ public class AnnotationCanvasLifecycleTests
         canvas.Tool = EditorTool.Select;
         Dispatcher.UIThread.RunJobs();
         Assert.False(canvas.IsMarchingAntsRunning);
+
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Selection_stays_two_way_synchronized_after_canvas_click()
+    {
+        using var scope = new AppIoTestScope();
+        var imagePath = InMemoryFileSystem.PreparePath(scope.FileSystem, "sample.png");
+        scope.FileSystem.File.WriteAllBytes(imagePath, TinyPng);
+
+        using var vm = new MainViewModel();
+        var window = new MainWindow { DataContext = vm };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+
+        vm.AttachServices(new StubFileDialogService(), new StubUserInteractionService { ConfirmResult = true });
+        vm.AddImages([imagePath]);
+        vm.AddClassCommand.Execute(null);
+        var first = new Annotation
+        {
+            Kind = AnnotationKind.Box,
+            Box = new NormalizedBox { X = 0.1, Y = 0.1, Width = 0.25, Height = 0.25 },
+        };
+        var second = new Annotation
+        {
+            Kind = AnnotationKind.Box,
+            Box = new NormalizedBox { X = 0.6, Y = 0.6, Width = 0.25, Height = 0.25 },
+        };
+        vm.CommitAnnotation(first);
+        vm.CommitAnnotation(second);
+        vm.CurrentTool = EditorTool.Select;
+        Dispatcher.UIThread.RunJobs();
+
+        var canvas = window.FindControl<AnnotationCanvas>("Canvas");
+        Assert.NotNull(canvas);
+        Assert.Null(canvas!.SelectedAnnotation);
+
+        var side = Math.Min(canvas.Bounds.Width, canvas.Bounds.Height);
+        var imgX = (canvas.Bounds.Width - side) / 2;
+        var imgY = (canvas.Bounds.Height - side) / 2;
+        var clickInCanvas = new Point(imgX + (0.225 * side), imgY + (0.225 * side));
+        var clickInWindow = canvas.TranslatePoint(clickInCanvas, window);
+        Assert.True(clickInWindow.HasValue);
+
+        window.MouseDown(clickInWindow!.Value, MouseButton.Left);
+        window.MouseUp(clickInWindow.Value, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Same(first, canvas.SelectedAnnotation);
+        Assert.Same(first, vm.SelectedAnnotation);
+
+        var annotationsList = window.GetVisualDescendants().OfType<ListBox>()
+            .First(lb => ReferenceEquals(lb.ItemsSource, vm.CurrentAnnotations));
+        annotationsList.SelectedItem = second;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Same(second, vm.SelectedAnnotation);
+        Assert.Same(second, canvas.SelectedAnnotation);
+
+        vm.ChangeAnnotationClass(second, vm.Classes[0].Id);
+        Dispatcher.UIThread.RunJobs();
+        vm.UndoCommand.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.NotNull(vm.SelectedAnnotation);
+        Assert.Equal(second.Id, vm.SelectedAnnotation!.Id);
+        Assert.Same(vm.SelectedAnnotation, canvas.SelectedAnnotation);
+
+        await vm.DeleteSelectedAnnotationCommand.ExecuteAsync(null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Null(vm.SelectedAnnotation);
+        Assert.Null(canvas.SelectedAnnotation);
 
         window.Close();
     }

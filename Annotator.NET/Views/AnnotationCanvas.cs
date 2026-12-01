@@ -11,6 +11,7 @@ using Annotator.NET.Models;
 using Annotator.NET.ViewModels;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -45,7 +46,9 @@ public class AnnotationCanvas : Control
         AvaloniaProperty.Register<AnnotationCanvas, IList<LabelClass>?>(nameof(LabelClasses));
 
     public static readonly StyledProperty<Annotation?> SelectedAnnotationProperty =
-        AvaloniaProperty.Register<AnnotationCanvas, Annotation?>(nameof(SelectedAnnotation));
+        AvaloniaProperty.Register<AnnotationCanvas, Annotation?>(
+            nameof(SelectedAnnotation),
+            defaultBindingMode: BindingMode.TwoWay);
 
     public event EventHandler<Annotation>? AnnotationCreated;
 
