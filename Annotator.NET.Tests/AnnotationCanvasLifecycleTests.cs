@@ -242,6 +242,111 @@ public class AnnotationCanvasLifecycleTests
         window.Close();
     }
 
+    [AvaloniaFact]
+    public void Dragging_box_clamps_within_image_bounds()
+    {
+        using var bitmap = DecodeTinyBitmap();
+        var box = new NormalizedBox { X = 0.5, Y = 0.5, Width = 0.3, Height = 0.25 };
+        var ann = new Annotation { Kind = AnnotationKind.Box, Box = box };
+        var canvas = new AnnotationCanvas
+        {
+            Width = 200,
+            Height = 200,
+            Image = bitmap,
+            Tool = EditorTool.Select,
+            Annotations = new ObservableCollection<Annotation> { ann },
+        };
+        var window = new Window { Width = 200, Height = 200, Content = canvas };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+
+        window.MouseDown(new Point(130, 125), MouseButton.Left);
+        window.MouseMove(new Point(280, 280));
+        window.MouseUp(new Point(280, 280), MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.InRange(box.X, 0.699, 0.701);
+        Assert.InRange(box.Y, 0.749, 0.751);
+        Assert.Equal(0.3, box.Width, 6);
+        Assert.Equal(0.25, box.Height, 6);
+        Assert.True(box.X + box.Width <= 1.0 + 1e-9);
+        Assert.True(box.Y + box.Height <= 1.0 + 1e-9);
+
+        window.MouseDown(new Point(170, 175), MouseButton.Left);
+        window.MouseMove(new Point(-100, -100));
+        window.MouseUp(new Point(-100, -100), MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal(0, box.X, 6);
+        Assert.Equal(0, box.Y, 6);
+        Assert.Equal(0.3, box.Width, 6);
+        Assert.Equal(0.25, box.Height, 6);
+
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void FinishPolygon_discards_zero_area_polygon_and_clears_open_state()
+    {
+        using var bitmap = DecodeTinyBitmap();
+        var annotations = new ObservableCollection<Annotation>();
+        var canvas = new AnnotationCanvas
+        {
+            Width = 200,
+            Height = 200,
+            Image = bitmap,
+            Tool = EditorTool.Polygon,
+            Annotations = annotations,
+        };
+        var created = 0;
+        var openChanges = 0;
+        canvas.AnnotationCreated += (_, _) => created++;
+        canvas.OpenPolygonChanged += (_, _) => openChanges++;
+
+        var window = new Window { Width = 200, Height = 200, Content = canvas };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+
+        var collinearPoints = new Point[] { new(60, 80), new(80, 80), new(100, 80) };
+        foreach (var pt in collinearPoints)
+        {
+            window.MouseDown(pt, MouseButton.Left);
+            window.MouseUp(pt, MouseButton.Left);
+        }
+
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(canvas.HasOpenPolygon);
+        Assert.True(canvas.IsMarchingAntsRunning);
+
+        window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal(0, created);
+        Assert.Empty(annotations);
+        Assert.False(canvas.HasOpenPolygon);
+        Assert.False(canvas.IsMarchingAntsRunning);
+        Assert.True(openChanges >= 2);
+
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void Extents_remain_zero_when_canvas_bounds_are_zero()
+    {
+        using var bitmap = DecodeTinyBitmap();
+        var canvas = new AnnotationCanvas
+        {
+            Width = 0,
+            Height = 0,
+            Image = bitmap,
+        };
+
+        Assert.Equal(0, canvas.HorizontalExtent);
+        Assert.Equal(0, canvas.VerticalExtent);
+        Assert.False(double.IsNaN(canvas.HorizontalExtent));
+        Assert.False(double.IsNaN(canvas.VerticalExtent));
+    }
+
     private static Bitmap DecodeTinyBitmap()
     {
         using var ms = new MemoryStream(TinyPng);

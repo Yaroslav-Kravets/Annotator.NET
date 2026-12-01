@@ -22,6 +22,7 @@ public class AnnotationCanvas : Control
 {
     private const double HandleHitRadius = 8;
     private const double MinBoxSize = 0.005;
+    private const double MinPolygonArea = 1e-9;
     private const double HandleDrawRadius = 5;
     private const double CloseSnapRadiusPixels = 14;
     private const double CloseSnapFirstHandleRadius = 8;
@@ -259,7 +260,7 @@ public class AnnotationCanvas : Control
     {
         base.OnSizeChanged(e);
         var old = this.imageRect;
-        if (this.Image is null || this.Bounds.Width <= 0 || this.Bounds.Height <= 0)
+        if (!this.HasRenderableImage())
         {
             this.panX = 0;
             this.panY = 0;
@@ -424,7 +425,7 @@ public class AnnotationCanvas : Control
             this.panX = this.panDragStartX + (p.X - origin.X);
             this.panY = this.panDragStartY + (p.Y - origin.Y);
             this.ClampPan();
-            if (this.Image is not null && this.Bounds.Width > 0 && this.Bounds.Height > 0)
+            if (this.HasRenderableImage())
             {
                 this.ApplyViewChange(old);
             }
@@ -465,8 +466,8 @@ public class AnnotationCanvas : Control
 
             if (this.moving.Kind == AnnotationKind.Box && this.moveStartBox is not null && this.moving.Box is not null)
             {
-                this.moving.Box.X = Clamp01(this.moveStartBox.X + dx);
-                this.moving.Box.Y = Clamp01(this.moveStartBox.Y + dy);
+                this.moving.Box.X = Math.Clamp(this.moveStartBox.X + dx, 0, Math.Max(0, 1 - this.moveStartBox.Width));
+                this.moving.Box.Y = Math.Clamp(this.moveStartBox.Y + dy, 0, Math.Max(0, 1 - this.moveStartBox.Height));
                 this.moving.Box.Width = this.moveStartBox.Width;
                 this.moving.Box.Height = this.moveStartBox.Height;
             }
@@ -509,7 +510,7 @@ public class AnnotationCanvas : Control
             var y = Math.Min(a.Y, b.Y);
             var w = Math.Abs(a.X - b.X);
             var h = Math.Abs(a.Y - b.Y);
-            if (w > 0.005 && h > 0.005)
+            if (w > MinBoxSize && h > MinBoxSize)
             {
                 var ann = new Annotation
                 {
@@ -598,13 +599,12 @@ public class AnnotationCanvas : Control
         using (context.PushClip(new Rect(this.Bounds.Size)))
         {
             context.FillRectangle(Brushes.Black, new Rect(this.Bounds.Size));
-            if (this.Image is null)
+            if (!this.TryEnsureImageRect())
             {
                 return;
             }
 
-            this.imageRect = this.ComputeImageRect();
-            context.DrawImage(this.Image, new Rect(this.Image.Size), this.imageRect);
+            context.DrawImage(this.Image!, new Rect(this.Image!.Size), this.imageRect);
 
             if (this.Annotations is not null)
             {
@@ -872,13 +872,34 @@ public class AnnotationCanvas : Control
             pts.Add(n.Y);
         }
 
-        var ann = new Annotation { ClassId = this.ClassId, Kind = AnnotationKind.Polygon, PolygonPoints = pts };
         this.polygonDraft.Clear();
         this.polygonCursor = null;
         this.UpdateMarchingAnts();
         this.NotifyOpenPolygonChanged();
-        this.PublishNewAnnotation(ann);
+        if (PolygonArea(pts) >= MinPolygonArea)
+        {
+            var ann = new Annotation { ClassId = this.ClassId, Kind = AnnotationKind.Polygon, PolygonPoints = pts };
+            this.PublishNewAnnotation(ann);
+        }
+
         this.InvalidateVisual();
+    }
+
+    private static double PolygonArea(IReadOnlyList<double> points)
+    {
+        double sum = 0;
+        var count = points.Count / 2;
+        for (var i = 0; i < count; i++)
+        {
+            var next = (i + 1) % count;
+            var x1 = points[i * 2];
+            var y1 = points[(i * 2) + 1];
+            var x2 = points[next * 2];
+            var y2 = points[(next * 2) + 1];
+            sum += (x1 * y2) - (x2 * y1);
+        }
+
+        return Math.Abs(sum) * 0.5;
     }
 
     private void NotifyOpenPolygonChanged()
@@ -1203,9 +1224,14 @@ public class AnnotationCanvas : Control
         return (dx, dy);
     }
 
+    private bool HasRenderableImage() =>
+        this.Image is { Size: { Width: > 0, Height: > 0 } }
+        && this.Bounds.Width > 0
+        && this.Bounds.Height > 0;
+
     private bool TryEnsureImageRect()
     {
-        if (this.Image is null || this.Bounds.Width <= 0 || this.Bounds.Height <= 0)
+        if (!this.HasRenderableImage())
         {
             return false;
         }
@@ -1224,7 +1250,11 @@ public class AnnotationCanvas : Control
 
     private (double Width, double Height) FittedSize()
     {
-        var image = this.Image!;
+        if (this.Image is not { Size: { Width: > 0, Height: > 0 } } image)
+        {
+            return (0, 0);
+        }
+
         var fit = Math.Min(this.Bounds.Width / image.Size.Width, this.Bounds.Height / image.Size.Height);
         var scale = fit * this.zoom;
         return (image.Size.Width * scale, image.Size.Height * scale);
@@ -1369,7 +1399,7 @@ public class AnnotationCanvas : Control
 
     private double MeasuredExtent(bool horizontal)
     {
-        if (this.Image is null || this.Bounds.Width <= 0 || this.Bounds.Height <= 0)
+        if (!this.HasRenderableImage())
         {
             return 0;
         }
@@ -1380,7 +1410,7 @@ public class AnnotationCanvas : Control
 
     private bool HasScrollableOverflow()
     {
-        if (this.Image is null || this.Bounds.Width <= 0 || this.Bounds.Height <= 0)
+        if (!this.HasRenderableImage())
         {
             return false;
         }
@@ -1401,7 +1431,7 @@ public class AnnotationCanvas : Control
 
     private void ClampPan()
     {
-        if (this.Image is null || this.Bounds.Width <= 0 || this.Bounds.Height <= 0)
+        if (!this.HasRenderableImage())
         {
             this.panX = 0;
             this.panY = 0;
