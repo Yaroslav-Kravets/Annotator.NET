@@ -13,15 +13,19 @@ public sealed class ProjectHistory
     private const int MaxSteps = 100;
 
     private readonly List<HistoryStep> steps = new();
+    private long nextStepId = 1;
     private int index;
-    private int cleanIndex;
-    private int classesCleanIndex;
+    private long cleanStepId;
+    private long classesCleanStepId;
     private int depth;
 
     public ProjectHistory(AnnotationProject project)
     {
         ArgumentNullException.ThrowIfNull(project);
-        this.steps.Add(new HistoryStep(ProjectStore.Clone(project), false, null));
+        var id = this.nextStepId++;
+        this.steps.Add(new HistoryStep(id, ProjectStore.Clone(project), false, null));
+        this.cleanStepId = id;
+        this.classesCleanStepId = id;
     }
 
     public bool IsSuppressed { get; set; }
@@ -30,9 +34,9 @@ public sealed class ProjectHistory
 
     public bool CanRedo => this.index < this.steps.Count - 1 && this.depth == 0 && !this.IsSuppressed;
 
-    public bool IsProjectDirty => this.index != this.cleanIndex;
+    public bool IsProjectDirty => this.steps[this.index].Id != this.cleanStepId;
 
-    public bool AreClassesDirty => this.index != this.classesCleanIndex;
+    public bool AreClassesDirty => this.steps[this.index].Id != this.classesCleanStepId;
 
     public void BeginBatch()
     {
@@ -73,7 +77,7 @@ public sealed class ProjectHistory
         var current = this.steps[this.index];
         this.TruncateRedo();
         this.steps[this.index] = current with { Project = before };
-        this.steps.Add(current with { Project = ProjectStore.Clone(after) });
+        this.steps.Add(current with { Id = this.nextStepId++, Project = ProjectStore.Clone(after) });
         this.index++;
         this.Trim();
     }
@@ -100,9 +104,9 @@ public sealed class ProjectHistory
         return this.RestoreCurrent();
     }
 
-    public void MarkProjectClean() => this.cleanIndex = this.index;
+    public void MarkProjectClean() => this.cleanStepId = this.steps[this.index].Id;
 
-    public void MarkClassesClean() => this.classesCleanIndex = this.index;
+    public void MarkClassesClean() => this.classesCleanStepId = this.steps[this.index].Id;
 
     public void TagImportReplacingProjectFile(string? pathBefore)
     {
@@ -128,12 +132,13 @@ public sealed class ProjectHistory
     public void Reset(AnnotationProject project, bool projectClean, bool classesClean)
     {
         ArgumentNullException.ThrowIfNull(project);
+        var id = this.nextStepId++;
         this.steps.Clear();
-        this.steps.Add(new HistoryStep(ProjectStore.Clone(project), false, null));
+        this.steps.Add(new HistoryStep(id, ProjectStore.Clone(project), false, null));
         this.index = 0;
         this.depth = 0;
-        this.cleanIndex = projectClean ? 0 : -1;
-        this.classesCleanIndex = classesClean ? 0 : -1;
+        this.cleanStepId = projectClean ? id : 0;
+        this.classesCleanStepId = classesClean ? id : 0;
     }
 
     private (AnnotationProject Project, bool RestoresProjectFilePath, string? ProjectFilePath) RestoreCurrent()
@@ -152,7 +157,7 @@ public sealed class ProjectHistory
         }
 
         this.TruncateRedo();
-        this.steps.Add(step with { Project = after });
+        this.steps.Add(step with { Id = this.nextStepId++, Project = after });
         this.index++;
         this.Trim();
         return true;
@@ -172,15 +177,6 @@ public sealed class ProjectHistory
         {
             this.steps.RemoveAt(0);
             this.index--;
-            if (this.cleanIndex >= 0)
-            {
-                this.cleanIndex--;
-            }
-
-            if (this.classesCleanIndex >= 0)
-            {
-                this.classesCleanIndex--;
-            }
         }
 
         if (this.index < 0)
@@ -189,5 +185,5 @@ public sealed class ProjectHistory
         }
     }
 
-    private sealed record HistoryStep(AnnotationProject Project, bool RestoresProjectFilePath, string? ProjectFilePath);
+    private sealed record HistoryStep(long Id, AnnotationProject Project, bool RestoresProjectFilePath, string? ProjectFilePath);
 }

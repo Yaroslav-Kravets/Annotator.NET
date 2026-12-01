@@ -6,7 +6,9 @@
 
 namespace Annotator.NET.Tests;
 
+using Annotator.NET.FileSystem.TestSupport;
 using Annotator.NET.Models;
+using Annotator.NET.Services;
 using Annotator.NET.ViewModels;
 using Avalonia.Headless.XUnit;
 using Xunit;
@@ -72,6 +74,64 @@ public class UndoHistoryTests
         {
             // best effort
         }
+    }
+
+    [Fact]
+    public async Task Save_undo_then_branching_edit_keeps_project_dirty_and_save_enabled()
+    {
+        using var scope = new AppIoTestScope();
+        var projectPath = InMemoryFileSystem.PreparePath(scope.FileSystem, "branching.annotator.json");
+        var vm = new MainViewModel();
+        vm.AttachServices(new StubFileDialogService(), new StubUserInteractionService());
+        vm.ProjectFilePath = projectPath;
+
+        vm.AddClassCommand.Execute(null);
+        vm.AddClassCommand.Execute(null);
+        await vm.SaveProjectCommand.ExecuteAsync(null);
+        Assert.False(vm.IsDirty);
+        Assert.False(vm.SaveProjectCommand.CanExecute(null));
+
+        vm.UndoCommand.Execute(null);
+        Assert.True(vm.IsDirty);
+
+        vm.AddClassCommand.Execute(null);
+        Assert.True(vm.IsDirty);
+        Assert.True(vm.ClassesDirty);
+        Assert.True(vm.SaveProjectCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public void MarkClassesClean_undo_then_branching_edit_keeps_classes_dirty()
+    {
+        var vm = new MainViewModel();
+        vm.AddClassCommand.Execute(null);
+        vm.AddClassCommand.Execute(null);
+        vm.MarkClassesClean();
+        Assert.False(vm.ClassesDirty);
+
+        vm.UndoCommand.Execute(null);
+        Assert.True(vm.ClassesDirty);
+
+        vm.AddClassCommand.Execute(null);
+        Assert.True(vm.ClassesDirty);
+    }
+
+    [Fact]
+    public void History_trim_past_saved_step_keeps_project_dirty()
+    {
+        var project = new AnnotationProject();
+        var history = new ProjectHistory(project);
+        history.MarkProjectClean();
+        Assert.False(history.IsProjectDirty);
+
+        for (var i = 0; i < 105; i++)
+        {
+            history.BeginBatch();
+            project.Classes.Add(new LabelClass { Id = i, Name = $"c{i}" });
+            history.EndBatch(project);
+        }
+
+        Assert.True(history.IsProjectDirty);
     }
 
     [AvaloniaFact]
