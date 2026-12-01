@@ -1,0 +1,170 @@
+// ---------------------------------------------------------------------------
+// Project: YOLO Image Annotator.NET
+// Copyright (c) beeengine
+// Author: Yaroslav Kravets <beeengine1983@gmail.com>
+// ---------------------------------------------------------------------------
+
+namespace Annotator.NET.Tests;
+
+using Annotator.NET.FileSystem.TestSupport;
+using Annotator.NET.ViewModels;
+using Annotator.NET.Views;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Xunit;
+
+public class MainWindowShortcutTests
+{
+    private static readonly byte[] TinyPng = Convert.FromBase64String(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");
+
+    [AvaloniaFact]
+    public void Ctrl_V_does_not_switch_tool_and_unmodified_V_switches_when_allowed()
+    {
+        var img = WriteTempPng();
+        try
+        {
+            var vm = new MainViewModel();
+            vm.AddImages([img]);
+            var window = new MainWindow { DataContext = vm };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(EditorTool.Box, vm.CurrentTool);
+
+            window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.Control);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(EditorTool.Box, vm.CurrentTool);
+
+            window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(EditorTool.Select, vm.CurrentTool);
+
+            window.Close();
+        }
+        finally
+        {
+            File.Delete(img);
+        }
+    }
+
+    [AvaloniaFact]
+    public void Ctrl_S_and_F1_respect_CanExecute_and_fire_once()
+    {
+        using var scope = new AppIoTestScope();
+        var savePath = InMemoryFileSystem.PreparePath(scope.FileSystem, "saved.annotator.json");
+        var savePromptCalls = 0;
+        var vm = new MainViewModel();
+        var window = new MainWindow { DataContext = vm };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+
+        vm.AttachServices(
+            new StubFileDialogService
+            {
+                SaveProjectPath = () =>
+                {
+                    savePromptCalls++;
+                    return savePath;
+                },
+            },
+            new StubUserInteractionService());
+
+        var manualRequests = 0;
+        vm.ShowManualRequested += (_, _) => manualRequests++;
+
+        window.KeyPressQwerty(PhysicalKey.S, RawInputModifiers.Control);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(0, savePromptCalls);
+
+        vm.AddClassCommand.Execute(null);
+        vm.AllowImageSwitch = () => false;
+        vm.RefreshImageSwitchLock();
+
+        window.KeyPressQwerty(PhysicalKey.S, RawInputModifiers.Control);
+        window.KeyPressQwerty(PhysicalKey.F1, RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(0, savePromptCalls);
+        Assert.Equal(0, manualRequests);
+
+        vm.AllowImageSwitch = () => true;
+        vm.RefreshImageSwitchLock();
+
+        window.KeyPressQwerty(PhysicalKey.S, RawInputModifiers.Control);
+        window.KeyPressQwerty(PhysicalKey.F1, RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(1, savePromptCalls);
+        Assert.Equal(1, manualRequests);
+        Assert.False(vm.IsDirty);
+
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void Left_right_respect_CanStepImage_and_ZoomSlider_focus()
+    {
+        var first = WriteTempPng();
+        var second = WriteTempPng();
+        try
+        {
+            var vm = new MainViewModel();
+            vm.AddImages([first]);
+            var window = new MainWindow { DataContext = vm };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(first, vm.SelectedRow!.Item.AbsolutePath);
+
+            vm.AddImages([second]);
+            vm.SelectedRow = vm.ImageRows[0];
+            Dispatcher.UIThread.RunJobs();
+
+            var slider = window.FindControl<Slider>("ZoomSlider");
+            Assert.NotNull(slider);
+            slider!.Focus();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(slider.IsKeyboardFocusWithin);
+
+            window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(first, vm.SelectedRow.Item.AbsolutePath);
+
+            var editClassesButton = window.GetVisualDescendants().OfType<Button>()
+                .First(b => Equals(b.Content, "Edit classes..."));
+            editClassesButton.Focus();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(slider.IsKeyboardFocusWithin);
+            Assert.True(editClassesButton.IsFocused);
+
+            window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(second, vm.SelectedRow.Item.AbsolutePath);
+
+            vm.AllowImageSwitch = () => false;
+            vm.RefreshImageSwitchLock();
+            window.KeyPressQwerty(PhysicalKey.ArrowLeft, RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(second, vm.SelectedRow.Item.AbsolutePath);
+
+            window.Close();
+        }
+        finally
+        {
+            File.Delete(first);
+            File.Delete(second);
+        }
+    }
+
+    private static string WriteTempPng()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"annotator-shortcut-{Guid.NewGuid():N}.png");
+        File.WriteAllBytes(path, TinyPng);
+        return path;
+    }
+}

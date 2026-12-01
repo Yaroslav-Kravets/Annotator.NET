@@ -7,7 +7,7 @@
 namespace Annotator.NET.Views;
 
 using System.Globalization;
-
+using System.Windows.Input;
 using Annotator.NET.Services;
 using Annotator.NET.ViewModels;
 using Avalonia;
@@ -15,6 +15,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.VisualTree;
+using CommunityToolkit.Mvvm.Input;
 
 public partial class MainWindow : Window
 {
@@ -93,116 +94,140 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (vm.HasCurrentImage && vm.CanSwitchImage)
+        if (this.TryHandleToolShortcut(vm, e)
+            || this.TryHandleControlShortcut(vm, e)
+            || this.TryHandleNavigationShortcut(vm, e))
         {
-            if (e.Key == Key.V)
-            {
-                vm.CurrentTool = EditorTool.Select;
-            }
+            e.Handled = true;
+        }
+    }
 
-            if (e.Key == Key.B)
-            {
-                vm.CurrentTool = EditorTool.Box;
-            }
-
-            if (e.Key == Key.P)
-            {
-                vm.CurrentTool = EditorTool.Polygon;
-            }
+    private bool TryHandleToolShortcut(MainViewModel vm, KeyEventArgs e)
+    {
+        if (e.KeyModifiers != KeyModifiers.None || e.Source is TextBox || !vm.HasCurrentImage || !vm.CanSwitchImage)
+        {
+            return false;
         }
 
-        if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Source is not TextBox)
+        EditorTool? next = e.Key switch
         {
-            if (e.Key == Key.Z && e.KeyModifiers.HasFlag(KeyModifiers.Shift))
-            {
-                if (vm.RedoCommand.CanExecute(null))
-                {
-                    vm.RedoCommand.Execute(null);
-                }
-
-                e.Handled = true;
-                return;
-            }
-
-            if (e.Key == Key.Z)
-            {
-                if (vm.UndoCommand.CanExecute(null))
-                {
-                    vm.UndoCommand.Execute(null);
-                }
-
-                e.Handled = true;
-                return;
-            }
-
-            if (e.Key == Key.Y)
-            {
-                if (vm.RedoCommand.CanExecute(null))
-                {
-                    vm.RedoCommand.Execute(null);
-                }
-
-                e.Handled = true;
-                return;
-            }
+            Key.V => EditorTool.Select,
+            Key.B => EditorTool.Box,
+            Key.P => EditorTool.Polygon,
+            _ => null,
+        };
+        if (next is not { } tool)
+        {
+            return false;
         }
 
-        if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.S)
+        vm.CurrentTool = tool;
+        return true;
+    }
+
+    private bool TryHandleControlShortcut(MainViewModel vm, KeyEventArgs e)
+    {
+        if (e.Source is TextBox || !e.KeyModifiers.HasFlag(KeyModifiers.Control))
         {
-            _ = vm.SaveProjectCommand.ExecuteAsync(null);
+            return false;
         }
 
-        if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Source is not TextBox)
+        if (e.Key == Key.Z && e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift))
         {
-            if (e.Key is Key.OemPlus or Key.Add)
-            {
+            TryExecute(vm.RedoCommand);
+            return true;
+        }
+
+        if (e.KeyModifiers != KeyModifiers.Control)
+        {
+            return false;
+        }
+
+        switch (e.Key)
+        {
+            case Key.Z:
+                TryExecute(vm.UndoCommand);
+                return true;
+            case Key.Y:
+                TryExecute(vm.RedoCommand);
+                return true;
+            case Key.S:
+                TryExecuteAsync(vm.SaveProjectCommand);
+                return true;
+            case Key.OemPlus or Key.Add:
                 this.Canvas.ZoomIn();
-                e.Handled = true;
-            }
-            else if (e.Key is Key.OemMinus or Key.Subtract)
-            {
+                return true;
+            case Key.OemMinus or Key.Subtract:
                 this.Canvas.ZoomOut();
-                e.Handled = true;
-            }
-            else if (e.Key is Key.D0 or Key.NumPad0)
-            {
+                return true;
+            case Key.D0 or Key.NumPad0:
                 this.Canvas.ResetZoom();
-                e.Handled = true;
-            }
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private bool TryHandleNavigationShortcut(MainViewModel vm, KeyEventArgs e)
+    {
+        if (e.KeyModifiers != KeyModifiers.None)
+        {
+            return false;
         }
 
         if (e.Key == Key.F1)
         {
-            vm.ShowManualCommand.Execute(null);
+            TryExecute(vm.ShowManualCommand);
+            return true;
         }
 
-        if (e.Key == Key.Left)
+        if (e.Source is TextBox)
         {
-            vm.PreviousImageCommand.Execute(null);
+            return false;
         }
 
-        if (e.Key == Key.Right)
+        if (e.Key == Key.Left && !this.ZoomSlider.IsKeyboardFocusWithin)
         {
-            vm.NextImageCommand.Execute(null);
+            TryExecute(vm.PreviousImageCommand);
+            return true;
         }
 
-        if (e.Key == Key.Delete && e.Source is not TextBox)
+        if (e.Key == Key.Right && !this.ZoomSlider.IsKeyboardFocusWithin)
+        {
+            TryExecute(vm.NextImageCommand);
+            return true;
+        }
+
+        if (e.Key == Key.Delete)
         {
             if (this.ImageList.IsKeyboardFocusWithin)
             {
-                if (vm.RemoveSelectedImageCommand.CanExecute(null))
-                {
-                    _ = vm.RemoveSelectedImageCommand.ExecuteAsync(null);
-                }
+                return TryExecuteAsync(vm.RemoveSelectedImageCommand);
+            }
 
-                e.Handled = true;
-            }
-            else if (vm.DeleteSelectedAnnotationCommand.CanExecute(null))
-            {
-                _ = vm.DeleteSelectedAnnotationCommand.ExecuteAsync(null);
-                e.Handled = true;
-            }
+            return TryExecuteAsync(vm.DeleteSelectedAnnotationCommand);
         }
+
+        return false;
+    }
+
+    private static void TryExecute(ICommand command)
+    {
+        if (command.CanExecute(null))
+        {
+            command.Execute(null);
+        }
+    }
+
+    private static bool TryExecuteAsync(IAsyncRelayCommand command)
+    {
+        if (!command.CanExecute(null))
+        {
+            return false;
+        }
+
+        _ = command.ExecuteAsync(null);
+        return true;
     }
 
     private void OnImageListContextMenuOpening(object? sender, EventArgs e)

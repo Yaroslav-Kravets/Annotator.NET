@@ -5,12 +5,7 @@
              x:Class="Annotator.NET.Views.MainToolBar"
              x:DataType="vm:MainViewModel">
   <UserControl.Resources>
-    <ResourceDictionary>
-      <ResourceDictionary.MergedDictionaries>
-        <ResourceInclude Source="avares://Annotator.NET/Views/ToolbarIcons.axaml" />
-      </ResourceDictionary.MergedDictionaries>
-      <views:EditorToolIsActiveConverter x:Key="EditorToolIsActive" />
-    </ResourceDictionary>
+    <views:EditorToolIsActiveConverter x:Key="EditorToolIsActive" />
   </UserControl.Resources>
   <StackPanel Orientation="Horizontal" Margin="8" Spacing="4">
     <Button Classes="toolbar-icon" Command="{Binding OpenFilesCommand}" ToolTip.Tip="Open files">

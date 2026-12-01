@@ -1,7 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:Annotator.NET.ViewModels"
-        xmlns:views="using:Annotator.NET.Views"
         xmlns:cp="clr-namespace:Avalonia.Controls;assembly=Avalonia.Controls.ColorPicker"
         x:Class="Annotator.NET.Views.ClassEditorWindow"
         x:DataType="vm:ClassEditorViewModel"
@@ -11,9 +10,6 @@
         MaxHeight="640"
         WindowStartupLocation="CenterOwner"
         CanResize="True">
-  <Window.Resources>
-    <views:ArgbHexToBrushConverter x:Key="ColorToBrush" />
-  </Window.Resources>
   <DockPanel Margin="16">
     <Grid DockPanel.Dock="Bottom" Margin="0,12,0,0" ColumnDefinitions="Auto,*,Auto,Auto">
       <Button Content="Add class" Command="{Binding AddRowCommand}" />
