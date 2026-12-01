@@ -144,4 +144,61 @@ public class ValidationTests
         Assert.False(result.IsValid);
         Assert.Contains(result.Errors, e => e.Contains("-1", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public void ClassListValidator_rejects_null_file_and_null_class_entries()
+    {
+        Assert.Throws<ArgumentNullException>(() => ClassListValidator.Validate(null!));
+
+        using var scope = new AppIoTestScope();
+        var path = InMemoryFileSystem.PreparePath(scope.FileSystem, "null-class.annotator-classes.json");
+        var json = """
+            {
+              "version": 1,
+              "classes": [null, { "id": 0, "name": "cat", "colorArgb": "#FF4FC3F7" }]
+            }
+            """;
+        scope.FileSystem.File.WriteAllText(path, json);
+
+        var ex = Assert.Throws<ProjectValidationException>(() => ClassStore.Load(path));
+        Assert.NotEmpty(ex.Result.Errors);
+    }
+
+    [Theory]
+    [InlineData("#")]
+    [InlineData("#FFF")]
+    [InlineData("#GGGGGG")]
+    [InlineData("red")]
+    public void ClassListValidator_rejects_invalid_color_formats(string badColor)
+    {
+        var file = new ClassListFile
+        {
+            Classes = [new LabelClass { Id = 0, Name = "cat", ColorArgb = badColor }],
+        };
+
+        var result = ClassListValidator.Validate(file);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, e => e.Contains("colorArgb", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ClassListValidator_rejects_negative_class_id_and_accepts_valid_hex_colors()
+    {
+        var bad = new ClassListFile
+        {
+            Classes = [new LabelClass { Id = -1, Name = "cat", ColorArgb = "#FF4FC3F7" }],
+        };
+        Assert.False(ClassListValidator.Validate(bad).IsValid);
+
+        var good = new ClassListFile
+        {
+            Classes =
+            [
+                new LabelClass { Id = 0, Name = "cat", ColorArgb = "#112233" },
+                new LabelClass { Id = 1, Name = "dog", ColorArgb = "#ff4fc3f7" },
+            ],
+        };
+        Assert.True(ClassListValidator.Validate(good).IsValid);
+    }
 }

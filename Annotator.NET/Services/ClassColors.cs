@@ -23,4 +23,22 @@ internal static class ClassColors
 
         return Palette[index];
     }
+
+    public static bool IsValidHex(string? color)
+    {
+        if (string.IsNullOrWhiteSpace(color) || color[0] != '#' || (color.Length != 7 && color.Length != 9))
+        {
+            return false;
+        }
+
+        for (var i = 1; i < color.Length; i++)
+        {
+            if (!char.IsAsciiHexDigit(color[i]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 }

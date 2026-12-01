@@ -26,36 +26,7 @@ public static class ProjectValidator
             return result;
         }
 
-        var classIds = new HashSet<int>();
-        for (var i = 0; i < project.Classes.Count; i++)
-        {
-            var c = project.Classes[i];
-            if (c is null)
-            {
-                result.AddError($"classes[{i}] is null.");
-                continue;
-            }
-
-            if (c.Id < 0)
-            {
-                result.AddError($"Class id {c.Id} must be non-negative.");
-            }
-
-            if (string.IsNullOrWhiteSpace(c.Name))
-            {
-                result.AddError($"Class id {c.Id} has an empty name.");
-            }
-
-            if (!classIds.Add(c.Id))
-            {
-                result.AddError($"Duplicate class id {c.Id}.");
-            }
-
-            if (!IsColorArgb(c.ColorArgb))
-            {
-                result.AddError($"Class id {c.Id} has invalid colorArgb.");
-            }
-        }
+        var classIds = ClassListValidator.ValidateClasses(project.Classes, result);
 
         if (project.Images is null)
         {
@@ -169,14 +140,4 @@ public static class ProjectValidator
     }
 
     private static bool In01(double v) => v >= 0 && v <= 1;
-
-    private static bool IsColorArgb(string? color)
-    {
-        if (string.IsNullOrWhiteSpace(color))
-        {
-            return false;
-        }
-
-        return color.StartsWith('#') && (color.Length == 7 || color.Length == 9);
-    }
 }
