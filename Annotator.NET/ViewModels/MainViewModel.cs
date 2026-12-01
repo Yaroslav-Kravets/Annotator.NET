@@ -250,11 +250,17 @@ public partial class MainViewModel : ObservableObject
         this.LoadClassesCommand.NotifyCanExecuteChanged();
     }
 
+    private static StringComparer PathComparer =>
+        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
+    private static StringComparison PathComparison =>
+        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
     private void RestoreSnapshot(AnnotationProject snapshot)
     {
         var previousPaths = this.Project.Images
             .Select(i => i.AbsolutePath)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            .ToHashSet(PathComparer);
         var path = this.SelectedRow?.Item.AbsolutePath;
         var annId = this.SelectedAnnotation?.Id;
         this.restoring = true;
@@ -265,21 +271,16 @@ public partial class MainViewModel : ObservableObject
             this.Project.Classes.AddRange(snapshot.Classes);
             this.Project.Images.Clear();
             this.Project.Images.AddRange(snapshot.Images);
-            this.SyncCollections(ensureDefaultClass: false);
-            var restored = this.ImageRows.FirstOrDefault(r => !previousPaths.Contains(r.Item.AbsolutePath));
-            if (restored is not null)
+            this.SyncClasses(ensureDefaultClass: false);
+
+            ImageRowViewModel? restored = null;
+            this.SyncImages(rows =>
             {
-                this.SelectedRow = restored;
-            }
-            else if (path is not null)
-            {
-                var row = this.ImageRows.FirstOrDefault(r =>
-                    string.Equals(r.Item.AbsolutePath, path, StringComparison.OrdinalIgnoreCase));
-                if (row is not null)
-                {
-                    this.SelectedRow = row;
-                }
-            }
+                restored = rows.FirstOrDefault(r => !previousPaths.Contains(r.Item.AbsolutePath));
+                return restored ?? (path is not null
+                    ? rows.FirstOrDefault(r => string.Equals(r.Item.AbsolutePath, path, PathComparison))
+                    : null);
+            });
 
             if (restored is null && annId is Guid id)
             {
@@ -880,28 +881,46 @@ public partial class MainViewModel : ObservableObject
 
     private void SyncCollections(bool ensureDefaultClass = true)
     {
+        this.SyncClasses(ensureDefaultClass);
+        this.SyncImages();
+    }
+
+    private void SyncClasses(bool ensureDefaultClass)
+    {
         this.Classes.Clear();
         foreach (var c in this.Project.Classes.OrderBy(c => c.Id))
         {
             this.Classes.Add(c);
         }
 
+        if (ensureDefaultClass)
+        {
+            this.EnsureDefaultClass();
+        }
+
+        var selectedClass = this.Classes.FirstOrDefault(c => c.Id == this.SelectedClassId)
+                            ?? this.Classes.FirstOrDefault();
+        this.SelectedClassItem = selectedClass;
+        if (selectedClass is null)
+        {
+            this.SelectedClassId = 0;
+        }
+
+        this.SaveClassesCommand.NotifyCanExecuteChanged();
+    }
+
+    private void SyncImages(Func<IReadOnlyList<ImageRowViewModel>, ImageRowViewModel?>? selectRow = null)
+    {
         this.ImageRows.Clear();
         foreach (var img in this.Project.Images)
         {
             this.ImageRows.Add(new ImageRowViewModel(img));
         }
 
-        this.SelectedRow = this.ImageRows.Count > 0 ? this.ImageRows[0] : null;
-        if (ensureDefaultClass)
-        {
-            this.EnsureDefaultClass();
-        }
-
-        this.SelectedClassItem = this.Classes.FirstOrDefault(c => c.Id == this.SelectedClassId);
+        this.SelectedRow = selectRow?.Invoke(this.ImageRows)
+            ?? (this.ImageRows.Count > 0 ? this.ImageRows[0] : null);
         this.UpdateStatus();
         this.NotifyImageCountCommands();
-        this.SaveClassesCommand.NotifyCanExecuteChanged();
     }
 
     private void LoadCurrentImage()

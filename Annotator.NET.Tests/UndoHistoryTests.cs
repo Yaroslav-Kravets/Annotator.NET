@@ -366,6 +366,77 @@ public class UndoHistoryTests
         Assert.True(vm.EditClassesCommand.CanExecute(null));
     }
 
+    [AvaloniaFact]
+    public void Undo_creating_selected_class_falls_back_selected_class_to_remaining_class()
+    {
+        var imagePath = WriteTempPng();
+        try
+        {
+            var vm = new MainViewModel();
+            vm.AddImages(new[] { imagePath });
+            Assert.Single(vm.Classes);
+            var baseId = vm.Classes[0].Id;
+
+            vm.AddClassCommand.Execute(null);
+            Assert.Equal(2, vm.Classes.Count);
+            Assert.Equal(vm.Classes[1].Id, vm.SelectedClassId);
+
+            vm.UndoCommand.Execute(null);
+
+            Assert.Single(vm.Classes);
+            Assert.Equal(baseId, vm.SelectedClassId);
+            Assert.Same(vm.Classes[0], vm.SelectedClassItem);
+
+            vm.CommitAnnotation(new Annotation
+            {
+                Kind = AnnotationKind.Box,
+                Box = new NormalizedBox { X = 0.1, Y = 0.1, Width = 0.2, Height = 0.2 },
+            });
+
+            Assert.Equal(baseId, vm.SelectedRow!.Item.Annotations[0].ClassId);
+            Assert.True(ProjectValidator.Validate(vm.Project).IsValid);
+        }
+        finally
+        {
+            File.Delete(imagePath);
+        }
+    }
+
+    [AvaloniaFact]
+    public void Undo_and_redo_annotation_preserves_current_bitmap_without_redecoding()
+    {
+        var first = WriteTempPng();
+        var second = WriteTempPng();
+        try
+        {
+            var vm = new MainViewModel();
+            vm.AddImages(new[] { first, second });
+            vm.SelectedRow = vm.ImageRows[1];
+            var bitmapBefore = vm.CurrentBitmap;
+            Assert.NotNull(bitmapBefore);
+
+            vm.CommitAnnotation(new Annotation
+            {
+                Kind = AnnotationKind.Box,
+                Box = new NormalizedBox { X = 0.1, Y = 0.2, Width = 0.3, Height = 0.4 },
+            });
+            Assert.Same(bitmapBefore, vm.CurrentBitmap);
+
+            vm.UndoCommand.Execute(null);
+            Assert.Equal(second, vm.SelectedRow!.Item.AbsolutePath);
+            Assert.Same(bitmapBefore, vm.CurrentBitmap);
+
+            vm.RedoCommand.Execute(null);
+            Assert.Equal(second, vm.SelectedRow!.Item.AbsolutePath);
+            Assert.Same(bitmapBefore, vm.CurrentBitmap);
+        }
+        finally
+        {
+            File.Delete(first);
+            File.Delete(second);
+        }
+    }
+
     private static string WriteTempPng()
     {
         var path = Path.Combine(Path.GetTempPath(), $"annotator-undo-{Guid.NewGuid():N}.png");
