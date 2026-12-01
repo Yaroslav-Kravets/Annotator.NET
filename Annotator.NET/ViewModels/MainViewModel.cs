@@ -13,7 +13,7 @@ using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
-public partial class MainViewModel : ObservableObject
+public partial class MainViewModel : ObservableObject, IDisposable
 {
     private const string ImageSwitchBlockedMessage =
         "Finish the polygon with Enter, or cancel it with Esc, before switching images.";
@@ -22,8 +22,10 @@ public partial class MainViewModel : ObservableObject
     private IFileDialogService? dialogs;
     private IUserInteractionService? ui;
     private string? loadedBitmapPath;
+    private string? imageLoadError;
     private AnnotationProject? pendingBeforeEdit;
     private bool restoring;
+    private bool disposed;
     private ImageRowViewModel? selectedRow;
 
     public AnnotationProject Project { get; } = new();
@@ -40,6 +42,8 @@ public partial class MainViewModel : ObservableObject
     public ObservableCollection<Annotation> CurrentAnnotations { get; } = new();
 
     public Func<bool>? AllowImageSwitch { get; set; }
+
+    internal Func<Stream, Bitmap> DecodeBitmap { get; set; } = static stream => new Bitmap(stream);
 
     public ImageRowViewModel? SelectedRow
     {
@@ -90,6 +94,27 @@ public partial class MainViewModel : ObservableObject
     {
         this.dialogs = dialogs;
         this.ui = ui;
+    }
+
+    public void Dispose()
+    {
+        this.Dispose(disposing: true);
+        GC.SuppressFinalize(this);
+    }
+
+    protected virtual void Dispose(bool disposing)
+    {
+        if (this.disposed)
+        {
+            return;
+        }
+
+        if (disposing)
+        {
+            this.ClearCurrentBitmap();
+        }
+
+        this.disposed = true;
     }
 
     private void HandleSelectedRowChanged()
@@ -917,28 +942,62 @@ public partial class MainViewModel : ObservableObject
 
     private void LoadCurrentImage()
     {
+        var fs = AppIo.FileSystem;
         var path = this.SelectedRow?.Item.AbsolutePath;
         if (this.CurrentBitmap is not null
             && path is not null
-            && File.Exists(path)
-            && string.Equals(path, this.loadedBitmapPath, StringComparison.OrdinalIgnoreCase))
+            && fs.File.Exists(path)
+            && string.Equals(path, this.loadedBitmapPath, PathComparison))
+        {
+            this.imageLoadError = null;
+            return;
+        }
+
+        this.ClearCurrentBitmap();
+        if (path is null)
         {
             return;
         }
 
-        this.CurrentBitmap?.Dispose();
+        var fileName = fs.Path.GetFileName(path);
+        if (!fs.File.Exists(path))
+        {
+            this.imageLoadError = $"Warning: image file not found ({fileName})";
+            return;
+        }
+
+        try
+        {
+            using var stream = fs.File.OpenRead(path);
+            if (stream.CanSeek && stream.Length == 0)
+            {
+                throw new InvalidDataException("Image file is empty.");
+            }
+
+            this.CurrentBitmap = this.DecodeBitmap(stream);
+            this.loadedBitmapPath = path;
+            this.HasCurrentImage = true;
+        }
+        catch (Exception ex) when (ex is IOException
+            or UnauthorizedAccessException
+            or InvalidDataException
+            or InvalidOperationException
+            or ArgumentException
+            or NotSupportedException)
+        {
+            this.ClearCurrentBitmap();
+            this.imageLoadError = $"Warning: could not load \"{fileName}\" ({ex.Message})";
+        }
+    }
+
+    private void ClearCurrentBitmap()
+    {
+        var previous = this.CurrentBitmap;
         this.CurrentBitmap = null;
         this.loadedBitmapPath = null;
         this.HasCurrentImage = false;
-        if (path is null || !File.Exists(path))
-        {
-            return;
-        }
-
-        using var stream = File.OpenRead(path);
-        this.CurrentBitmap = new Bitmap(stream);
-        this.loadedBitmapPath = path;
-        this.HasCurrentImage = true;
+        this.imageLoadError = null;
+        previous?.Dispose();
     }
 
     private void RefreshCurrentAnnotations()
@@ -959,12 +1018,15 @@ public partial class MainViewModel : ObservableObject
     {
         if (this.ImageRows.Count == 0)
         {
+            this.imageLoadError = null;
             this.StatusText = "No images loaded";
             return;
         }
 
         var idx = this.SelectedRow is null ? 0 : this.ImageRows.IndexOf(this.SelectedRow) + 1;
-        this.StatusText = $"{idx} / {this.ImageRows.Count}";
+        this.StatusText = this.imageLoadError is null
+            ? $"{idx} / {this.ImageRows.Count}"
+            : $"{idx} / {this.ImageRows.Count} — {this.imageLoadError}";
     }
 
     private void EnsureDefaultClass()

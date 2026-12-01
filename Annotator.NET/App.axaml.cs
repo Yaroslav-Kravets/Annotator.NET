@@ -20,10 +20,12 @@ public partial class App : Application
     {
         if (this.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
+            var vm = new MainViewModel();
             var main = new MainWindow
             {
-                DataContext = new MainViewModel(),
+                DataContext = vm,
             };
+            main.Closed += (_, _) => vm.Dispose();
             desktop.MainWindow = main;
         }
 
