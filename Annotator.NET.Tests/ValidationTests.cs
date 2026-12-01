@@ -201,4 +201,91 @@ public class ValidationTests
         };
         Assert.True(ClassListValidator.Validate(good).IsValid);
     }
+
+    [Theory]
+    [InlineData(0.8, 0.1, 0.3, 0.2)]
+    [InlineData(0.1, 0.7, 0.2, 0.4)]
+    public void ProjectValidator_rejects_box_overflowing_right_or_bottom_bounds(
+        double x,
+        double y,
+        double width,
+        double height)
+    {
+        var project = new AnnotationProject
+        {
+            Classes = [new LabelClass { Id = 0, Name = "cat", ColorArgb = "#FF4FC3F7" }],
+            Images =
+            [
+                new ImageItem
+                {
+                    AbsolutePath = "x.png",
+                    Annotations =
+                    [
+                        new Annotation
+                        {
+                            ClassId = 0,
+                            Kind = AnnotationKind.Box,
+                            Box = new NormalizedBox { X = x, Y = y, Width = width, Height = height },
+                        },
+                    ],
+                },
+            ],
+        };
+
+        var result = ProjectValidator.Validate(project);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, e => e.Contains("bounds", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ProjectValidator_accepts_box_touching_right_bottom_edge()
+    {
+        var project = new AnnotationProject
+        {
+            Classes = [new LabelClass { Id = 0, Name = "cat", ColorArgb = "#FF4FC3F7" }],
+            Images =
+            [
+                new ImageItem
+                {
+                    AbsolutePath = "x.png",
+                    Annotations =
+                    [
+                        new Annotation
+                        {
+                            ClassId = 0,
+                            Kind = AnnotationKind.Box,
+                            Box = new NormalizedBox
+                            {
+                                X = 0.25,
+                                Y = 0.5,
+                                Width = 0.75 + 1e-15,
+                                Height = 0.5,
+                            },
+                        },
+                    ],
+                },
+            ],
+        };
+
+        var result = ProjectValidator.Validate(project);
+
+        Assert.True(result.IsValid);
+    }
+
+    [Theory]
+    [InlineData("#GGGGGG")]
+    [InlineData("#FFF")]
+    public void ProjectValidator_rejects_invalid_hex_color_formats(string badColor)
+    {
+        var project = new AnnotationProject
+        {
+            Classes = [new LabelClass { Id = 0, Name = "cat", ColorArgb = badColor }],
+        };
+
+        var result = ProjectValidator.Validate(project);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, e => e.Contains("colorArgb", StringComparison.Ordinal));
+    }
 }

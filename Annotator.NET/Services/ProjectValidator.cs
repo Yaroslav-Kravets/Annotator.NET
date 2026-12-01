@@ -10,6 +10,8 @@ using Annotator.NET.Models;
 
 public static class ProjectValidator
 {
+    private const double BoundsEpsilon = 1e-9;
+
     public static ValidationResult Validate(AnnotationProject project)
     {
         ArgumentNullException.ThrowIfNull(project);
@@ -114,6 +116,10 @@ public static class ProjectValidator
         if (!In01(box.X) || !In01(box.Y) || !In01(box.Width) || !In01(box.Height))
         {
             result.AddError($"{ctx}: box coordinates must be in [0,1].");
+        }
+        else if (box.X + box.Width > 1.0 + BoundsEpsilon || box.Y + box.Height > 1.0 + BoundsEpsilon)
+        {
+            result.AddError($"{ctx}: box extends outside [0,1] bounds.");
         }
 
         if (box.Width <= 0 || box.Height <= 0)
