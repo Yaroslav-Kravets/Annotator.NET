@@ -6,6 +6,8 @@
 
 namespace Annotator.NET.Tests;
 
+using System.IO.Abstractions.TestingHelpers;
+using Annotator.NET.FileSystem.TestSupport;
 using Annotator.NET.Models;
 using Annotator.NET.ViewModels;
 using Avalonia.Headless.XUnit;
@@ -56,7 +58,8 @@ public class CommandAvailabilityTests
     [AvaloniaFact]
     public void Images_enable_export_and_selection_gates_delete()
     {
-        var path = WriteTempPng();
+        using var scope = new AppIoTestScope();
+        var path = WriteFakePng(scope.FileSystem);
         var vm = new MainViewModel();
         vm.AddImages(new[] { path });
 
@@ -76,7 +79,8 @@ public class CommandAvailabilityTests
     [AvaloniaFact]
     public async Task Import_classes_disabled_while_annotations_exist()
     {
-        var path = WriteTempPng();
+        using var scope = new AppIoTestScope();
+        var path = WriteFakePng(scope.FileSystem);
         var vm = new MainViewModel();
         vm.AttachServices(new StubFileDialogService(), new StubUserInteractionService { ConfirmResult = true });
         vm.AddClassCommand.Execute(null);
@@ -101,8 +105,9 @@ public class CommandAvailabilityTests
     [AvaloniaFact]
     public async Task Save_to_known_path_clears_dirty_but_keeps_export_enabled()
     {
-        var path = WriteTempPng();
-        var projectPath = Path.Combine(Path.GetTempPath(), $"cmd-avail-{Guid.NewGuid():N}.annotator.json");
+        using var scope = new AppIoTestScope();
+        var path = WriteFakePng(scope.FileSystem);
+        var projectPath = InMemoryFileSystem.PreparePath(scope.FileSystem, "projects", $"cmd-avail-{Guid.NewGuid():N}.annotator.json");
         var vm = new MainViewModel();
         var dialogs = new StubFileDialogService();
         vm.AttachServices(dialogs, new StubUserInteractionService());
@@ -113,23 +118,17 @@ public class CommandAvailabilityTests
 
         Assert.False(vm.IsDirty);
         Assert.True(vm.ExportYoloCommand.CanExecute(null));
-        try
-        {
-            File.Delete(projectPath);
-        }
-        catch
-        {
-            // best effort
-        }
+        Assert.True(scope.FileSystem.File.Exists(projectPath));
     }
 
     [AvaloniaFact]
     public void Remove_image_disabled_without_selection_and_requires_confirm()
     {
+        using var scope = new AppIoTestScope();
         var vm = new MainViewModel();
         Assert.False(vm.RemoveSelectedImageCommand.CanExecute(null));
 
-        var path = WriteTempPng();
+        var path = WriteFakePng(scope.FileSystem);
         vm.AddImages(new[] { path });
         Assert.True(vm.RemoveSelectedImageCommand.CanExecute(null));
     }
@@ -137,7 +136,8 @@ public class CommandAvailabilityTests
     [AvaloniaFact]
     public async Task Remove_image_cancel_keeps_list()
     {
-        var path = WriteTempPng();
+        using var scope = new AppIoTestScope();
+        var path = WriteFakePng(scope.FileSystem);
         var vm = new MainViewModel();
         vm.AttachServices(new StubFileDialogService(), new StubUserInteractionService { ConfirmResult = false });
         vm.AddImages(new[] { path });
@@ -150,7 +150,8 @@ public class CommandAvailabilityTests
     [AvaloniaFact]
     public async Task Remove_image_confirmed_empties_project_and_marks_dirty()
     {
-        var path = WriteTempPng();
+        using var scope = new AppIoTestScope();
+        var path = WriteFakePng(scope.FileSystem);
         var vm = new MainViewModel();
         vm.AttachServices(new StubFileDialogService(), new StubUserInteractionService { ConfirmResult = true });
         vm.AddImages(new[] { path });
@@ -167,7 +168,8 @@ public class CommandAvailabilityTests
     [AvaloniaFact]
     public void Previous_next_disabled_with_single_image()
     {
-        var path = WriteTempPng();
+        using var scope = new AppIoTestScope();
+        var path = WriteFakePng(scope.FileSystem);
         var vm = new MainViewModel();
         vm.AddImages(new[] { path });
 
@@ -175,10 +177,10 @@ public class CommandAvailabilityTests
         Assert.False(vm.NextImageCommand.CanExecute(null));
     }
 
-    private static string WriteTempPng()
+    private static string WriteFakePng(MockFileSystem fs)
     {
-        var path = Path.Combine(Path.GetTempPath(), $"annotator-test-{Guid.NewGuid():N}.png");
-        File.WriteAllBytes(path, TinyPng);
+        var path = InMemoryFileSystem.PreparePath(fs, "images", $"annotator-test-{Guid.NewGuid():N}.png");
+        fs.File.WriteAllBytes(path, TinyPng);
         return path;
     }
 }

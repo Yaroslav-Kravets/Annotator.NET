@@ -6,6 +6,7 @@
 
 namespace Annotator.NET.Tests;
 
+using System.IO.Abstractions.TestingHelpers;
 using Annotator.NET.FileSystem.TestSupport;
 using Annotator.NET.ViewModels;
 using Annotator.NET.Views;
@@ -25,31 +26,25 @@ public class MainWindowShortcutTests
     [AvaloniaFact]
     public void Ctrl_V_does_not_switch_tool_and_unmodified_V_switches_when_allowed()
     {
-        var img = WriteTempPng();
-        try
-        {
-            var vm = new MainViewModel();
-            vm.AddImages([img]);
-            var window = new MainWindow { DataContext = vm };
-            window.Show();
-            Dispatcher.UIThread.RunJobs();
+        using var scope = new AppIoTestScope();
+        var img = WriteFakePng(scope.FileSystem);
+        var vm = new MainViewModel();
+        vm.AddImages([img]);
+        var window = new MainWindow { DataContext = vm };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
 
-            Assert.Equal(EditorTool.Box, vm.CurrentTool);
+        Assert.Equal(EditorTool.Box, vm.CurrentTool);
 
-            window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.Control);
-            Dispatcher.UIThread.RunJobs();
-            Assert.Equal(EditorTool.Box, vm.CurrentTool);
+        window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.Control);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(EditorTool.Box, vm.CurrentTool);
 
-            window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.None);
-            Dispatcher.UIThread.RunJobs();
-            Assert.Equal(EditorTool.Select, vm.CurrentTool);
+        window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(EditorTool.Select, vm.CurrentTool);
 
-            window.Close();
-        }
-        finally
-        {
-            File.Delete(img);
-        }
+        window.Close();
     }
 
     [AvaloniaFact]
@@ -107,64 +102,57 @@ public class MainWindowShortcutTests
     [AvaloniaFact]
     public void Left_right_respect_CanStepImage_and_ZoomSlider_focus()
     {
-        var first = WriteTempPng();
-        var second = WriteTempPng();
-        try
-        {
-            var vm = new MainViewModel();
-            vm.AddImages([first]);
-            var window = new MainWindow { DataContext = vm };
-            window.Show();
-            Dispatcher.UIThread.RunJobs();
+        using var scope = new AppIoTestScope();
+        var first = WriteFakePng(scope.FileSystem);
+        var second = WriteFakePng(scope.FileSystem);
+        var vm = new MainViewModel();
+        vm.AddImages([first]);
+        var window = new MainWindow { DataContext = vm };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
 
-            window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
-            Dispatcher.UIThread.RunJobs();
-            Assert.Equal(first, vm.SelectedRow!.Item.AbsolutePath);
+        window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(first, vm.SelectedRow!.Item.AbsolutePath);
 
-            vm.AddImages([second]);
-            vm.SelectedRow = vm.ImageRows[0];
-            Dispatcher.UIThread.RunJobs();
+        vm.AddImages([second]);
+        vm.SelectedRow = vm.ImageRows[0];
+        Dispatcher.UIThread.RunJobs();
 
-            var slider = window.FindControl<Slider>("ZoomSlider");
-            Assert.NotNull(slider);
-            slider!.Focus();
-            Dispatcher.UIThread.RunJobs();
-            Assert.True(slider.IsKeyboardFocusWithin);
+        var slider = window.FindControl<Slider>("ZoomSlider");
+        Assert.NotNull(slider);
+        slider!.Focus();
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(slider.IsKeyboardFocusWithin);
 
-            window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
-            Dispatcher.UIThread.RunJobs();
-            Assert.Equal(first, vm.SelectedRow.Item.AbsolutePath);
+        window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(first, vm.SelectedRow.Item.AbsolutePath);
 
-            var editClassesButton = window.GetVisualDescendants().OfType<Button>()
-                .First(b => Equals(b.Content, "Edit classes..."));
-            editClassesButton.Focus();
-            Dispatcher.UIThread.RunJobs();
-            Assert.False(slider.IsKeyboardFocusWithin);
-            Assert.True(editClassesButton.IsFocused);
+        var editClassesButton = window.GetVisualDescendants().OfType<Button>()
+            .First(b => Equals(b.Content, "Edit classes..."));
+        editClassesButton.Focus();
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(slider.IsKeyboardFocusWithin);
+        Assert.True(editClassesButton.IsFocused);
 
-            window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
-            Dispatcher.UIThread.RunJobs();
-            Assert.Equal(second, vm.SelectedRow.Item.AbsolutePath);
+        window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(second, vm.SelectedRow.Item.AbsolutePath);
 
-            vm.AllowImageSwitch = () => false;
-            vm.RefreshImageSwitchLock();
-            window.KeyPressQwerty(PhysicalKey.ArrowLeft, RawInputModifiers.None);
-            Dispatcher.UIThread.RunJobs();
-            Assert.Equal(second, vm.SelectedRow.Item.AbsolutePath);
+        vm.AllowImageSwitch = () => false;
+        vm.RefreshImageSwitchLock();
+        window.KeyPressQwerty(PhysicalKey.ArrowLeft, RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(second, vm.SelectedRow.Item.AbsolutePath);
 
-            window.Close();
-        }
-        finally
-        {
-            File.Delete(first);
-            File.Delete(second);
-        }
+        window.Close();
     }
 
-    private static string WriteTempPng()
+    private static string WriteFakePng(MockFileSystem fs)
     {
-        var path = Path.Combine(Path.GetTempPath(), $"annotator-shortcut-{Guid.NewGuid():N}.png");
-        File.WriteAllBytes(path, TinyPng);
+        var path = InMemoryFileSystem.PreparePath(fs, "images", $"annotator-shortcut-{Guid.NewGuid():N}.png");
+        fs.File.WriteAllBytes(path, TinyPng);
         return path;
     }
 }

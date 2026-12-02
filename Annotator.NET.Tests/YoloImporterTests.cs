@@ -7,6 +7,7 @@
 namespace Annotator.NET.Tests;
 
 using Annotator.NET.FileSystem.TestSupport;
+using Annotator.NET.Models;
 using Annotator.NET.Services;
 using Annotator.NET.ViewModels;
 using Avalonia.Headless.XUnit;
@@ -170,5 +171,109 @@ public class YoloImporterTests
 
         var ex = Assert.Throws<ProjectValidationException>(() => YoloImporter.ImportFromDataYaml(yaml));
         Assert.Contains("No images", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Export_then_import_round_trip_preserves_classes_boxes_and_polygons()
+    {
+        using var scope = new AppIoTestScope();
+        var fs = scope.FileSystem;
+        var img1 = InMemoryFileSystem.PreparePath(fs, "src", "dir1", "frame.png");
+        var img2 = InMemoryFileSystem.PreparePath(fs, "src", "dir2", "frame.png");
+        fs.File.WriteAllBytes(img1, TinyPng);
+        fs.File.WriteAllBytes(img2, TinyPng);
+
+        var project = new AnnotationProject
+        {
+            Classes =
+            [
+                new LabelClass { Id = 0, Name = "cat", ColorArgb = "#FF4FC3F7" },
+                new LabelClass { Id = 1, Name = "dog", ColorArgb = "#FF81C784" },
+            ],
+            Images =
+            [
+                new ImageItem
+                {
+                    AbsolutePath = img1,
+                    Annotations =
+                    [
+                        new Annotation
+                        {
+                            ClassId = 0,
+                            Kind = AnnotationKind.Box,
+                            Box = new NormalizedBox { X = 0.1, Y = 0.2, Width = 0.3, Height = 0.4 },
+                        },
+                    ],
+                },
+                new ImageItem
+                {
+                    AbsolutePath = img2,
+                    Annotations =
+                    [
+                        new Annotation
+                        {
+                            ClassId = 1,
+                            Kind = AnnotationKind.Polygon,
+                            PolygonPoints = [0.1, 0.1, 0.5, 0.1, 0.3, 0.6],
+                        },
+                    ],
+                },
+            ],
+        };
+
+        var exportRoot = InMemoryFileSystem.UnderRoot(fs, "out");
+        YoloExporter.Export(project, exportRoot);
+
+        var detectProject = YoloImporter.ImportFromDataYaml(fs.Path.Combine(exportRoot, "detect", "data.yaml"));
+        Assert.Equal(2, detectProject.Classes.Count);
+        Assert.Equal("cat", detectProject.Classes[0].Name);
+        Assert.Equal("dog", detectProject.Classes[1].Name);
+        Assert.Equal(2, detectProject.Images.Count);
+        var detectBoxes = detectProject.Images.SelectMany(i => i.Annotations).ToList();
+        Assert.Equal(2, detectBoxes.Count);
+        var catBox = Assert.Single(detectBoxes, a => a.ClassId == 0);
+        Assert.Equal(AnnotationKind.Box, catBox.Kind);
+        Assert.Equal(0.1, catBox.Box!.X, 4);
+        Assert.Equal(0.2, catBox.Box.Y, 4);
+        Assert.Equal(0.3, catBox.Box.Width, 4);
+        Assert.Equal(0.4, catBox.Box.Height, 4);
+
+        var segmentProject = YoloImporter.ImportFromDataYaml(fs.Path.Combine(exportRoot, "segment", "data.yaml"));
+        Assert.Equal(2, segmentProject.Classes.Count);
+        Assert.Equal(2, segmentProject.Images.Count);
+        var segmentAnns = segmentProject.Images.SelectMany(i => i.Annotations).ToList();
+        var dogPoly = Assert.Single(segmentAnns, a => a.ClassId == 1);
+        Assert.Equal(AnnotationKind.Polygon, dogPoly.Kind);
+        Assert.Equal(6, dogPoly.PolygonPoints.Count);
+        Assert.Equal(0.1, dogPoly.PolygonPoints[0], 4);
+        Assert.Equal(0.6, dogPoly.PolygonPoints[5], 4);
+    }
+
+    [Fact]
+    public void Import_supports_sequence_names_and_txt_split_image_list()
+    {
+        using var scope = new AppIoTestScope();
+        var fs = scope.FileSystem;
+        var img1 = InMemoryFileSystem.PreparePath(fs, "ds", "images", "train", "first.png");
+        var img2 = InMemoryFileSystem.PreparePath(fs, "ds", "images", "train", "second.png");
+        fs.File.WriteAllBytes(img1, TinyPng);
+        fs.File.WriteAllBytes(img2, TinyPng);
+        var lbl1 = InMemoryFileSystem.PreparePath(fs, "ds", "labels", "train", "first.txt");
+        fs.File.WriteAllText(lbl1, "1 0.5 0.5 0.2 0.2\n");
+        var listFile = InMemoryFileSystem.PreparePath(fs, "ds", "train.txt");
+        fs.File.WriteAllText(listFile, "images/train/first.png\nimages/train/second.png\n");
+        var yaml = InMemoryFileSystem.PreparePath(fs, "ds", "data.yaml");
+        fs.File.WriteAllText(yaml, "path: .\ntrain: train.txt\nnames:\n  - cat\n  - dog\n");
+
+        var imported = YoloImporter.ImportFromDataYaml(yaml);
+
+        Assert.Equal(2, imported.Classes.Count);
+        Assert.Equal("cat", imported.Classes[0].Name);
+        Assert.Equal("dog", imported.Classes[1].Name);
+        Assert.Equal(2, imported.Images.Count);
+        var firstImg = Assert.Single(imported.Images, i => i.FileName == "first.png");
+        var ann = Assert.Single(firstImg.Annotations);
+        Assert.Equal(1, ann.ClassId);
+        Assert.Equal(AnnotationKind.Box, ann.Kind);
     }
 }

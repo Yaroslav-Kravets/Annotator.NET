@@ -13,11 +13,11 @@ using RealFileSystem = System.IO.Abstractions.FileSystem;
 
 public sealed class AppIoTestScope : IDisposable
 {
-    private static readonly object Gate = new();
+    private static readonly SemaphoreSlim Gate = new(1, 1);
 
     public AppIoTestScope()
     {
-        Monitor.Enter(Gate);
+        Gate.Wait();
         this.FileSystem = InMemoryFileSystem.Create();
         AppIo.FileSystem = this.FileSystem;
     }
@@ -27,6 +27,6 @@ public sealed class AppIoTestScope : IDisposable
     public void Dispose()
     {
         AppIo.FileSystem = new RealFileSystem();
-        Monitor.Exit(Gate);
+        Gate.Release();
     }
 }
