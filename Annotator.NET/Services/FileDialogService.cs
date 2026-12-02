@@ -14,7 +14,11 @@ public sealed class FileDialogService : IFileDialogService
     private readonly TopLevel host;
     private string? lastProjectFolder;
 
-    public FileDialogService(TopLevel host) => this.host = host;
+    public FileDialogService(TopLevel host)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        this.host = host;
+    }
 
     public async Task<IReadOnlyList<string>> PickImageFilesAsync()
     {

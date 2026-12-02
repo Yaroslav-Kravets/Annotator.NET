@@ -20,7 +20,7 @@ The **toolbar** under the menu uses **icons**; hover an icon for its action and 
 
 **Export classes:** menu **Classes → Export classes…** — any file name ending in `.annotator-classes.json` (available whenever at least one class exists).
 
-**Import classes:** **Classes → Import classes…** — unavailable once any image has at least one annotation. When allowed, the app validates the file, then asks **Replace** (all classes) or **Merge** (same ids updated, new ids added). Replace is blocked if any annotation still uses a class id that would disappear.
+**Import classes:** **Classes → Import classes…** — available only while no image has annotations. The app validates the file, then asks **Replace** (replace all existing classes) or **Merge** (update matching ids and add new ids).
 
 ## Annotation tools
 

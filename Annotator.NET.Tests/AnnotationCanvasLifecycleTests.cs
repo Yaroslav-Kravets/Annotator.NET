@@ -347,6 +347,118 @@ public class AnnotationCanvasLifecycleTests
         Assert.False(double.IsNaN(canvas.VerticalExtent));
     }
 
+    [AvaloniaFact]
+    public void Non_left_mouse_buttons_do_not_draw_and_right_click_is_blocked_during_open_polygon()
+    {
+        using var bitmap = DecodeTinyBitmap();
+        var existingBox = new Annotation
+        {
+            Kind = AnnotationKind.Box,
+            Box = new NormalizedBox { X = 0.1, Y = 0.1, Width = 0.4, Height = 0.4 },
+        };
+        var annotations = new ObservableCollection<Annotation> { existingBox };
+        var canvas = new AnnotationCanvas
+        {
+            Width = 200,
+            Height = 200,
+            Image = bitmap,
+            Tool = EditorTool.Box,
+            Annotations = annotations,
+        };
+        var created = 0;
+        var selections = 0;
+        canvas.AnnotationCreated += (_, _) => created++;
+        canvas.SelectionChanged += (_, _) => selections++;
+
+        var window = new Window { Width = 200, Height = 200, Content = canvas };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+
+        window.MouseDown(new Point(40, 40), MouseButton.XButton1);
+        window.MouseMove(new Point(140, 140));
+        window.MouseUp(new Point(140, 140), MouseButton.XButton1);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(0, created);
+        Assert.False(canvas.IsMarchingAntsRunning);
+
+        canvas.Tool = EditorTool.Polygon;
+        window.MouseDown(new Point(140, 140), MouseButton.XButton2);
+        window.MouseUp(new Point(140, 140), MouseButton.XButton2);
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(canvas.HasOpenPolygon);
+
+        window.MouseDown(new Point(150, 150), MouseButton.Left);
+        window.MouseUp(new Point(150, 150), MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(canvas.HasOpenPolygon);
+
+        selections = 0;
+        window.MouseDown(new Point(60, 60), MouseButton.Right);
+        window.MouseUp(new Point(60, 60), MouseButton.Right);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(0, selections);
+        Assert.Null(canvas.SelectedAnnotation);
+
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void Escape_and_tool_switch_rollback_active_box_drag_and_cancel_geometry_edit()
+    {
+        using var bitmap = DecodeTinyBitmap();
+        var box = new NormalizedBox { X = 0.2, Y = 0.2, Width = 0.3, Height = 0.3 };
+        var ann = new Annotation { Kind = AnnotationKind.Box, Box = box };
+        var canvas = new AnnotationCanvas
+        {
+            Width = 200,
+            Height = 200,
+            Image = bitmap,
+            Tool = EditorTool.Select,
+            Annotations = new ObservableCollection<Annotation> { ann },
+        };
+        var edited = 0;
+        var cancelled = 0;
+        canvas.AnnotationEdited += (_, _) => edited++;
+        canvas.AnnotationEditCancelled += (_, _) => cancelled++;
+
+        var window = new Window { Width = 200, Height = 200, Content = canvas };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+
+        window.MouseDown(new Point(70, 70), MouseButton.Left);
+        window.MouseMove(new Point(130, 130));
+        Dispatcher.UIThread.RunJobs();
+        Assert.NotEqual(0.2, box.X);
+
+        window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(0.2, box.X, 6);
+        Assert.Equal(0.2, box.Y, 6);
+        Assert.Equal(0.3, box.Width, 6);
+        Assert.Equal(0.3, box.Height, 6);
+        Assert.Equal(0, edited);
+        Assert.Equal(1, cancelled);
+
+        window.MouseUp(new Point(130, 130), MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+
+        window.MouseDown(new Point(100, 100), MouseButton.Left);
+        window.MouseMove(new Point(160, 160));
+        Dispatcher.UIThread.RunJobs();
+        Assert.NotEqual(0.3, box.Width);
+
+        canvas.Tool = EditorTool.Box;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(0.2, box.X, 6);
+        Assert.Equal(0.2, box.Y, 6);
+        Assert.Equal(0.3, box.Width, 6);
+        Assert.Equal(0.3, box.Height, 6);
+        Assert.Equal(0, edited);
+        Assert.Equal(2, cancelled);
+
+        window.Close();
+    }
+
     private static Bitmap DecodeTinyBitmap()
     {
         using var ms = new MemoryStream(TinyPng);

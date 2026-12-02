@@ -45,8 +45,21 @@
     <Grid ColumnDefinitions="260,*,280" Margin="8">
       <ListBox x:Name="ImageList" Grid.Column="0" ItemsSource="{Binding ImageRows}" SelectedItem="{Binding SelectedRow}" IsEnabled="{Binding CanSwitchImage}">
         <ListBox.ItemTemplate>
-          <DataTemplate>
-            <TextBlock Text="{Binding Display}" />
+          <DataTemplate x:DataType="vm:ImageRowViewModel">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+              <TextBlock Grid.Column="0"
+                         Text="{Binding StatusPrefix}"
+                         IsVisible="{Binding Missing}"
+                         Foreground="#E6A817"
+                         FontWeight="Bold"
+                         Margin="0,0,6,0"
+                         ToolTip.Tip="Image file not found on disk" />
+              <TextBlock Grid.Column="1" Text="{Binding Display}" TextTrimming="CharacterEllipsis" />
+              <TextBlock Grid.Column="2"
+                         Text="{Binding AnnotationCount, StringFormat='({0})'}"
+                         Margin="8,0,0,0"
+                         Opacity="0.65" />
+            </Grid>
           </DataTemplate>
         </ListBox.ItemTemplate>
       </ListBox>

@@ -21,6 +21,9 @@ public static class ProjectStore
 
     public static void Save(AnnotationProject project, string path)
     {
+        ArgumentNullException.ThrowIfNull(project);
+        ArgumentNullException.ThrowIfNull(path);
+
         FileFormat.EnsureExtension(path, FileFormat.ProjectExtension);
         var json = JsonSerializer.Serialize(project, Options);
         AppIo.FileSystem.File.WriteAllText(path, json);
@@ -28,6 +31,8 @@ public static class ProjectStore
 
     public static (AnnotationProject Project, ValidationResult Validation) Load(string path)
     {
+        ArgumentNullException.ThrowIfNull(path);
+
         FileFormat.EnsureExtension(path, FileFormat.ProjectExtension);
         AnnotationProject project;
         try

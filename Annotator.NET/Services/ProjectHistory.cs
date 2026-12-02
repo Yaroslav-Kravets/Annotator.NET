@@ -76,7 +76,7 @@ public sealed class ProjectHistory
 
         var current = this.steps[this.index];
         this.TruncateRedo();
-        this.steps[this.index] = current with { Project = before };
+        this.steps[this.index] = current with { Project = ProjectStore.Clone(before) };
         this.steps.Add(current with { Id = this.nextStepId++, Project = ProjectStore.Clone(after) });
         this.index++;
         this.Trim();

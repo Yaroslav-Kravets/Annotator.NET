@@ -14,6 +14,9 @@ public static class FileFormat
 
     public static void EnsureExtension(string path, string requiredExtension)
     {
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentException.ThrowIfNullOrWhiteSpace(requiredExtension);
+
         if (!path.EndsWith(requiredExtension, StringComparison.OrdinalIgnoreCase))
         {
             var vr = new ValidationResult();
@@ -24,6 +27,9 @@ public static class FileFormat
 
     public static string SuggestedBaseName(string? lastPath, string untitledBase, string extension)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(untitledBase);
+        ArgumentNullException.ThrowIfNull(extension);
+
         if (string.IsNullOrWhiteSpace(lastPath))
         {
             return untitledBase;

@@ -21,6 +21,9 @@ public static class ClassStore
 
     public static void Save(IReadOnlyList<LabelClass> classes, string path)
     {
+        ArgumentNullException.ThrowIfNull(classes);
+        ArgumentNullException.ThrowIfNull(path);
+
         FileFormat.EnsureExtension(path, FileFormat.ClassesExtension);
         var file = new ClassListFile { Classes = classes.ToList() };
         AppIo.FileSystem.File.WriteAllText(path, JsonSerializer.Serialize(file, Options));
@@ -28,6 +31,8 @@ public static class ClassStore
 
     public static (ClassListFile File, ValidationResult Validation) Load(string path)
     {
+        ArgumentNullException.ThrowIfNull(path);
+
         FileFormat.EnsureExtension(path, FileFormat.ClassesExtension);
         ClassListFile file;
         try

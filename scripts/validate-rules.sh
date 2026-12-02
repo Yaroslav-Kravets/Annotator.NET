@@ -85,6 +85,27 @@ if [[ -n "$missing_in_cursor" ]]; then
     has_error=1
 fi
 
+# 5. Enforce trailing LF newline on non-empty tracked/non-ignored text files
+if command -v git >/dev/null 2>&1 && git -C "$REPO_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    missing_newline=()
+    while IFS= read -r -d '' rel_path; do
+        abs_path="$REPO_ROOT/$rel_path"
+        [[ -f "$abs_path" && -s "$abs_path" ]] || continue
+        if [[ "$(LC_ALL=C tr -d -c '\000' < "$abs_path" | wc -c | tr -d ' ')" -gt 0 ]]; then
+            continue
+        fi
+        if [[ "$(tail -c 1 "$abs_path" | wc -l | tr -d ' ')" -eq 0 ]]; then
+            missing_newline+=("$rel_path")
+        fi
+    done < <(git -C "$REPO_ROOT" ls-files -z --cached --others --exclude-standard)
+
+    if [[ ${#missing_newline[@]} -gt 0 ]]; then
+        echo "ERROR: The following text files are missing a final LF newline:" >&2
+        printf '  - %s\n' "${missing_newline[@]}" >&2
+        has_error=1
+    fi
+fi
+
 if [[ $has_error -ne 0 ]]; then
     exit 1
 fi

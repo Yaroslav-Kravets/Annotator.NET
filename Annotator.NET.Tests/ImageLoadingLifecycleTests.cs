@@ -7,6 +7,7 @@
 namespace Annotator.NET.Tests;
 
 using Annotator.NET.FileSystem.TestSupport;
+using Annotator.NET.Models;
 using Annotator.NET.ViewModels;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media.Imaging;
@@ -49,7 +50,7 @@ public class ImageLoadingLifecycleTests
         Assert.NotNull(vm.CurrentBitmap);
         Assert.True(vm.HasCurrentImage);
         Assert.True(vm.CanUseDrawingTool);
-        Assert.Equal("1 / 4", vm.StatusText);
+        Assert.Equal("1 / 4 — Added 4 images", vm.StatusText);
 
         vm.SelectedRow = vm.ImageRows[1];
         Assert.Null(vm.CurrentBitmap);
@@ -143,6 +144,91 @@ public class ImageLoadingLifecycleTests
         Assert.Null(vm.CurrentBitmap);
         Assert.False(vm.HasCurrentImage);
         AssertDisposed(secondBitmap!);
+    }
+
+    [AvaloniaFact]
+    public void AddImages_with_empty_or_duplicate_paths_preserves_clean_state_and_status()
+    {
+        using var scope = new AppIoTestScope();
+        var valid = InMemoryFileSystem.PreparePath(scope.FileSystem, "valid.png");
+        scope.FileSystem.File.WriteAllBytes(valid, TinyPng);
+
+        using var vm = new MainViewModel();
+        vm.AddImages([]);
+
+        Assert.Empty(vm.Classes);
+        Assert.Empty(vm.ImageRows);
+        Assert.False(vm.IsDirty);
+        Assert.False(vm.UndoCommand.CanExecute(null));
+        Assert.Equal("No new images", vm.StatusText);
+
+        vm.AddImages([valid]);
+        Assert.Single(vm.ImageRows);
+        Assert.Equal("1 / 1 — Added 1 image", vm.StatusText);
+        vm.MarkProjectClean();
+
+        vm.AddImages([valid]);
+        Assert.Single(vm.ImageRows);
+        Assert.False(vm.IsDirty);
+        Assert.Equal("No new images", vm.StatusText);
+    }
+
+    [AvaloniaFact]
+    public void AddImages_respects_platform_path_case_sensitivity()
+    {
+        using var scope = new AppIoTestScope();
+        var lower = InMemoryFileSystem.PreparePath(scope.FileSystem, "frame.png");
+        var upper = InMemoryFileSystem.PreparePath(scope.FileSystem, "FRAME.png");
+        scope.FileSystem.File.WriteAllBytes(lower, TinyPng);
+        scope.FileSystem.File.WriteAllBytes(upper, TinyPng);
+
+        using var vm = new MainViewModel();
+        vm.AddImages([lower, upper]);
+
+        var expectedCount = OperatingSystem.IsWindows() ? 1 : 2;
+        Assert.Equal(expectedCount, vm.ImageRows.Count);
+    }
+
+    [AvaloniaFact]
+    public void ImageRowViewModel_uses_AppIo_FileSystem_and_refreshes_notifications()
+    {
+        using var scope = new AppIoTestScope();
+        var path = InMemoryFileSystem.PreparePath(scope.FileSystem, "item.png");
+        scope.FileSystem.File.WriteAllBytes(path, TinyPng);
+
+        using var vm = new MainViewModel();
+        vm.AddImages([path]);
+        var row = vm.ImageRows[0];
+
+        Assert.False(row.Missing);
+        Assert.Equal(string.Empty, row.StatusPrefix);
+        Assert.Equal(0, row.AnnotationCount);
+
+        var changedProps = new HashSet<string>();
+        row.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is not null)
+            {
+                changedProps.Add(e.PropertyName);
+            }
+        };
+
+        vm.CommitAnnotation(new Annotation
+        {
+            Kind = AnnotationKind.Box,
+            Box = new NormalizedBox { X = 0.1, Y = 0.1, Width = 0.2, Height = 0.2 },
+        });
+        Assert.Equal(1, row.AnnotationCount);
+        Assert.Contains(nameof(ImageRowViewModel.AnnotationCount), changedProps);
+
+        scope.FileSystem.File.Delete(path);
+        changedProps.Clear();
+        row.Refresh();
+
+        Assert.True(row.Missing);
+        Assert.Equal("!", row.StatusPrefix);
+        Assert.Contains(nameof(ImageRowViewModel.Missing), changedProps);
+        Assert.Contains(nameof(ImageRowViewModel.StatusPrefix), changedProps);
     }
 
     private static void AssertDisposed(Bitmap bitmap)

@@ -92,6 +92,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     public void AttachServices(IFileDialogService dialogs, IUserInteractionService ui)
     {
+        ArgumentNullException.ThrowIfNull(dialogs);
+        ArgumentNullException.ThrowIfNull(ui);
         this.dialogs = dialogs;
         this.ui = ui;
     }
@@ -165,7 +167,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         return !string.Equals(
             this.selectedRow.Item.AbsolutePath,
             value?.Item.AbsolutePath,
-            StringComparison.OrdinalIgnoreCase);
+            PathComparison);
     }
 
     private void RejectImageSwitch()
@@ -864,36 +866,52 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     internal void AddImages(IEnumerable<string> paths)
     {
-        var added = 0;
+        ArgumentNullException.ThrowIfNull(paths);
+
+        var existing = this.Project.Images
+            .Select(i => i.AbsolutePath)
+            .ToHashSet(PathComparer);
+        var toAdd = new List<string>();
+        foreach (var path in paths)
+        {
+            if (existing.Add(path))
+            {
+                toAdd.Add(path);
+            }
+        }
+
+        if (toAdd.Count == 0)
+        {
+            this.StatusText = "No new images";
+            return;
+        }
+
         this.Edit(() =>
         {
             this.EnsureDefaultClass();
-            foreach (var path in paths)
+            foreach (var path in toAdd)
             {
-                if (this.Project.Images.Any(i => string.Equals(i.AbsolutePath, path, StringComparison.OrdinalIgnoreCase)))
-                {
-                    continue;
-                }
-
                 var item = new ImageItem { AbsolutePath = path };
                 this.Project.Images.Add(item);
                 this.ImageRows.Add(new ImageRowViewModel(item));
-                added++;
             }
 
-            if (added > 0 && this.SelectedRow is null && this.ImageRows.Count > 0)
+            if (this.SelectedRow is null && this.ImageRows.Count > 0)
             {
                 this.SelectedRow = this.ImageRows[0];
             }
         });
 
-        if (added > 0)
+        this.NotifyImageCountCommands();
+        if (this.imageLoadError is not null)
         {
-            this.NotifyImageCountCommands();
+            this.UpdateStatus();
+            return;
         }
 
-        this.StatusText = added > 0 ? $"Added {added} images" : "No new images";
-        this.UpdateStatus();
+        var idx = this.SelectedRow is null ? 0 : this.ImageRows.IndexOf(this.SelectedRow) + 1;
+        var noun = toAdd.Count == 1 ? "image" : "images";
+        this.StatusText = $"{idx} / {this.ImageRows.Count} — Added {toAdd.Count} {noun}";
     }
 
     private void SyncCollections(bool ensureDefaultClass = true)
@@ -1012,6 +1030,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             this.CurrentAnnotations.Add(a);
         }
+
+        this.SelectedRow.Refresh();
     }
 
     private void UpdateStatus()

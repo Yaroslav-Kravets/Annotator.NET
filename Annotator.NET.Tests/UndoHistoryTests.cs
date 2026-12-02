@@ -437,6 +437,42 @@ public class UndoHistoryTests
         }
     }
 
+    [Fact]
+    public void CommitBeforeAndAfter_clones_before_snapshot_defensively()
+    {
+        var initial = new AnnotationProject
+        {
+            Classes = [new LabelClass { Id = 0, Name = "cat", ColorArgb = "#FF4FC3F7" }],
+            Images =
+            [
+                new ImageItem
+                {
+                    AbsolutePath = "a.png",
+                    Annotations =
+                    [
+                        new Annotation
+                        {
+                            ClassId = 0,
+                            Kind = AnnotationKind.Box,
+                            Box = new NormalizedBox { X = 0.1, Y = 0.1, Width = 0.2, Height = 0.2 },
+                        },
+                    ],
+                },
+            ],
+        };
+        var history = new ProjectHistory(initial);
+        var before = ProjectStore.Clone(initial);
+        var after = ProjectStore.Clone(initial);
+        after.Images[0].Annotations[0].Box!.X = 0.5;
+
+        history.CommitBeforeAndAfter(before, after);
+        before.Images[0].Annotations[0].Box!.X = 0.75;
+
+        var undone = history.TryUndo();
+        Assert.NotNull(undone);
+        Assert.Equal(0.1, undone!.Value.Project.Images[0].Annotations[0].Box!.X, 6);
+    }
+
     private static string WriteTempPng()
     {
         var path = Path.Combine(Path.GetTempPath(), $"annotator-undo-{Guid.NewGuid():N}.png");

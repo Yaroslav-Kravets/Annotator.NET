@@ -8,9 +8,16 @@ namespace Annotator.NET.Views;
 
 using Annotator.NET.Models;
 
-public sealed class AnnotationClassChangedEventArgs(Annotation annotation, int newClassId) : EventArgs
+public sealed class AnnotationClassChangedEventArgs : EventArgs
 {
-    public Annotation Annotation { get; } = annotation;
+    public AnnotationClassChangedEventArgs(Annotation annotation, int newClassId)
+    {
+        ArgumentNullException.ThrowIfNull(annotation);
+        this.Annotation = annotation;
+        this.NewClassId = newClassId;
+    }
 
-    public int NewClassId { get; } = newClassId;
+    public Annotation Annotation { get; }
+
+    public int NewClassId { get; }
 }

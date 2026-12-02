@@ -26,6 +26,6 @@
     <PackageReference Include="YamlDotNet" Version="16.3.0" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="Assets\USER_MANUAL.md" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="..\docs\USER_MANUAL.md" Link="Assets\USER_MANUAL.md" LogicalName="Annotator.NET.Assets.USER_MANUAL.md" />
   </ItemGroup>
 </Project>

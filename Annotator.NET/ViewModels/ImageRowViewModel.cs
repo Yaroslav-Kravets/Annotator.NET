@@ -7,10 +7,16 @@
 namespace Annotator.NET.ViewModels;
 
 using Annotator.NET.Models;
+using Annotator.NET.Services;
+using CommunityToolkit.Mvvm.ComponentModel;
 
-public sealed class ImageRowViewModel
+public sealed class ImageRowViewModel : ObservableObject
 {
-    public ImageRowViewModel(ImageItem item) => this.Item = item;
+    public ImageRowViewModel(ImageItem item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        this.Item = item;
+    }
 
     public ImageItem Item { get; }
 
@@ -18,7 +24,15 @@ public sealed class ImageRowViewModel
 
     public int AnnotationCount => this.Item.Annotations.Count;
 
-    public bool Missing => !File.Exists(this.Item.AbsolutePath);
+    public bool Missing => !AppIo.FileSystem.File.Exists(this.Item.AbsolutePath);
 
     public string StatusPrefix => this.Missing ? "!" : string.Empty;
+
+    public void Refresh()
+    {
+        this.OnPropertyChanged(nameof(this.Display));
+        this.OnPropertyChanged(nameof(this.AnnotationCount));
+        this.OnPropertyChanged(nameof(this.Missing));
+        this.OnPropertyChanged(nameof(this.StatusPrefix));
+    }
 }

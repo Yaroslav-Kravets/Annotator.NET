@@ -9,6 +9,8 @@ namespace Annotator.NET.Tests;
 using Annotator.NET.FileSystem.TestSupport;
 using Annotator.NET.Models;
 using Annotator.NET.Services;
+using Annotator.NET.ViewModels;
+using Annotator.NET.Views;
 using Xunit;
 
 public class ValidationTests
@@ -287,5 +289,54 @@ public class ValidationTests
 
         Assert.False(result.IsValid);
         Assert.Contains(result.Errors, e => e.Contains("colorArgb", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ProjectStore_save_omits_redundant_fileName_and_load_computes_it()
+    {
+        using var scope = new AppIoTestScope();
+        var imagePath = InMemoryFileSystem.PreparePath(scope.FileSystem, "photo.png");
+        scope.FileSystem.File.WriteAllBytes(imagePath, [1, 2, 3]);
+        var projectPath = InMemoryFileSystem.PreparePath(scope.FileSystem, "sample.annotator.json");
+        var project = new AnnotationProject
+        {
+            Classes = [new LabelClass { Id = 0, Name = "cat", ColorArgb = "#FF4FC3F7" }],
+            Images = [new ImageItem { AbsolutePath = imagePath }],
+        };
+
+        ProjectStore.Save(project, projectPath);
+        var json = scope.FileSystem.File.ReadAllText(projectPath);
+
+        Assert.DoesNotContain("\"fileName\"", json, StringComparison.Ordinal);
+
+        var (loaded, validation) = ProjectStore.Load(projectPath);
+        Assert.True(validation.IsValid);
+        Assert.Equal("photo.png", loaded.Images[0].FileName);
+    }
+
+    [Fact]
+    public void Public_service_entry_points_validate_null_arguments()
+    {
+        Assert.Throws<ArgumentNullException>(() => new ProjectValidationException(null!));
+        Assert.Throws<ArgumentNullException>(() => new FileDialogService(null!));
+        Assert.Throws<ArgumentNullException>(() => new AnnotationClassChangedEventArgs(null!, 0));
+        Assert.Throws<ArgumentNullException>(() => new ImageRowViewModel(null!));
+        Assert.Throws<ArgumentNullException>(() => FileFormat.EnsureExtension(null!, FileFormat.ProjectExtension));
+        Assert.Throws<ArgumentException>(() => FileFormat.EnsureExtension("a.annotator.json", " "));
+        Assert.Throws<ArgumentNullException>(() => ClassStore.Save(null!, "a.annotator-classes.json"));
+        Assert.Throws<ArgumentNullException>(() => ClassStore.Save([], null!));
+        Assert.Throws<ArgumentNullException>(() => ClassStore.Load(null!));
+        Assert.Throws<ArgumentNullException>(() => ProjectStore.Save(null!, "a.annotator.json"));
+        Assert.Throws<ArgumentNullException>(() => ProjectStore.Save(new AnnotationProject(), null!));
+        Assert.Throws<ArgumentNullException>(() => ProjectStore.Load(null!));
+    }
+
+    [Fact]
+    public void ManualContent_loads_embedded_manual_without_contradictory_import_note()
+    {
+        var manual = ManualContent.Load();
+
+        Assert.Contains("YOLO Image Annotator.NET user manual", manual, StringComparison.Ordinal);
+        Assert.DoesNotContain("Replace is blocked", manual, StringComparison.Ordinal);
     }
 }
