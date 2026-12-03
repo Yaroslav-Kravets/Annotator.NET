@@ -183,7 +183,7 @@ public class YoloFormatTests
     }
 
     [Fact]
-    public void Export_replaces_stale_files_and_overwrites_updated_images_on_reexport()
+    public void Export_refuses_when_detect_or_segment_already_exists_without_modifying_files()
     {
         using var scope = new AppIoTestScope();
         var fs = scope.FileSystem;
@@ -206,20 +206,16 @@ public class YoloFormatTests
         };
 
         YoloExporter.Export(project, exportRoot);
-        Assert.True(fs.File.Exists(fs.Path.Combine(exportRoot, "detect", "images", "train", "removed.png")));
-        Assert.True(fs.File.Exists(fs.Path.Combine(exportRoot, "detect", "labels", "train", "removed.txt")));
 
         project.Images.RemoveAt(1);
         fs.File.WriteAllBytes(keptPath, updatedBytes);
 
-        YoloExporter.Export(project, exportRoot);
-
-        Assert.False(fs.File.Exists(fs.Path.Combine(exportRoot, "detect", "images", "train", "removed.png")));
-        Assert.False(fs.File.Exists(fs.Path.Combine(exportRoot, "detect", "labels", "train", "removed.txt")));
-        Assert.False(fs.File.Exists(fs.Path.Combine(exportRoot, "segment", "images", "train", "removed.png")));
-        Assert.False(fs.File.Exists(fs.Path.Combine(exportRoot, "segment", "labels", "train", "removed.txt")));
-        Assert.Equal(updatedBytes, fs.File.ReadAllBytes(fs.Path.Combine(exportRoot, "detect", "images", "train", "kept.png")));
-        Assert.Equal(updatedBytes, fs.File.ReadAllBytes(fs.Path.Combine(exportRoot, "segment", "images", "train", "kept.png")));
+        var ex = Assert.Throws<ProjectValidationException>(() => YoloExporter.Export(project, exportRoot));
+        Assert.Contains("detect", ex.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.True(fs.File.Exists(fs.Path.Combine(exportRoot, "detect", "images", "train", "removed.png")));
+        Assert.True(fs.File.Exists(fs.Path.Combine(exportRoot, "segment", "images", "train", "removed.png")));
+        Assert.Equal(initialBytes, fs.File.ReadAllBytes(fs.Path.Combine(exportRoot, "detect", "images", "train", "kept.png")));
+        Assert.Equal(initialBytes, fs.File.ReadAllBytes(fs.Path.Combine(exportRoot, "segment", "images", "train", "kept.png")));
     }
 
     [Fact]

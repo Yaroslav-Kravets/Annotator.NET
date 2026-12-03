@@ -224,4 +224,28 @@ public class FileCommandErrorHandlingTests
         Assert.True(vm.IsDirty);
         Assert.False(fs.File.Exists(initialPath));
     }
+
+    [AvaloniaFact]
+    public async Task Export_yolo_into_folder_with_existing_export_shows_error_and_preserves_files()
+    {
+        using var scope = new AppIoTestScope();
+        var fs = scope.FileSystem;
+        var exportRoot = InMemoryFileSystem.PreparePath(fs, "out");
+        var existingExportFile = InMemoryFileSystem.PreparePath(fs, "out", "detect", "data.yaml");
+        fs.File.WriteAllText(existingExportFile, "existing: true\n");
+        var sourceImage = InMemoryFileSystem.PreparePath(fs, "imgs", "sample.png");
+        fs.File.WriteAllBytes(sourceImage, TinyPng);
+
+        var ui = new StubUserInteractionService();
+        var vm = new MainViewModel();
+        vm.AttachServices(new StubFileDialogService { ExportFolderPath = exportRoot }, ui);
+        vm.AddImages([sourceImage]);
+
+        await vm.ExportYoloCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, ui.ShowValidationCallCount);
+        Assert.Equal("Could not export YOLO dataset", ui.LastTitle);
+        Assert.Equal("YOLO export failed", vm.StatusText);
+        Assert.Equal("existing: true\n", fs.File.ReadAllText(existingExportFile));
+    }
 }

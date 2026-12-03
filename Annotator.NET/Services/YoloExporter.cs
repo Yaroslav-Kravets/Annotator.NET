@@ -40,10 +40,24 @@ public static class YoloExporter
         var segmentRoot = fs.Path.Combine(rootFolder, "segment");
         var entries = BuildExportPlan(fs, project.Images, detectRoot, segmentRoot, skipMissingImages);
         var classMap = BuildClassExportMap(project.Classes, entries);
+        EnsureTargetDirectoriesDoNotExist(fs, detectRoot, segmentRoot);
 
         fs.Directory.CreateDirectory(rootFolder);
         ExportDataset(entries, classMap, detectRoot, detect: true);
         ExportDataset(entries, classMap, segmentRoot, detect: false);
+    }
+
+    private static void EnsureTargetDirectoriesDoNotExist(IFileSystem fs, string detectRoot, string segmentRoot)
+    {
+        if (fs.Directory.Exists(detectRoot)
+            || fs.File.Exists(detectRoot)
+            || fs.Directory.Exists(segmentRoot)
+            || fs.File.Exists(segmentRoot))
+        {
+            var validation = new ValidationResult();
+            validation.AddError("Export folder already contains 'detect' or 'segment'. Choose a new or empty folder.");
+            throw new ProjectValidationException(validation);
+        }
     }
 
     private static bool IsMissingImage(IFileSystem fs, ImageItem image)
@@ -170,8 +184,8 @@ public static class YoloExporter
         var fs = AppIo.FileSystem;
         var destImageDir = fs.Path.Combine(datasetRoot, "images", "train");
         var labelDir = fs.Path.Combine(datasetRoot, "labels", "train");
-        RecreateDirectory(fs, destImageDir);
-        RecreateDirectory(fs, labelDir);
+        fs.Directory.CreateDirectory(destImageDir);
+        fs.Directory.CreateDirectory(labelDir);
 
         foreach (var entry in entries)
         {
@@ -184,16 +198,6 @@ public static class YoloExporter
         }
 
         WriteDataYaml(datasetRoot, classMap.ExportNames);
-    }
-
-    private static void RecreateDirectory(IFileSystem fs, string path)
-    {
-        if (fs.Directory.Exists(path))
-        {
-            fs.Directory.Delete(path, recursive: true);
-        }
-
-        fs.Directory.CreateDirectory(path);
     }
 
     private static List<string> BuildLabelLines(

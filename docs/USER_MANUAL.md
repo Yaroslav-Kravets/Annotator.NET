@@ -46,7 +46,7 @@ Warnings (e.g. missing image files on disk) may be shown but loading still succe
 
 ## YOLO export and import
 
-**Export YOLO** creates `detect/` and `segment/` folders with standard `data.yaml`, `images/train`, and `labels/train` (all project images; `val` in `data.yaml` points at the same train folder). Unavailable until at least one image is in the project (a saved or loaded project with images can still be exported without further edits).
+**Export YOLO** creates `detect/` and `segment/` folders with standard `data.yaml`, `images/train`, and `labels/train` (all project images; `val` in `data.yaml` points at the same train folder). Choose a new or empty folder — export will not overwrite an existing `detect/` or `segment/` folder. Unavailable until at least one image is in the project (a saved or loaded project with images can still be exported without further edits).
 
 **Import YOLO** reads a `data.yaml` and label files into the project.
 
