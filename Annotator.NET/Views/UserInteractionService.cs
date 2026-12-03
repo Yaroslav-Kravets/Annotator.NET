@@ -15,8 +15,12 @@ using Avalonia.Media;
 public sealed class UserInteractionService : IUserInteractionService
 {
     private const double DialogWidth = 380;
+    private const double ListDialogWidth = 460;
     private const double MessageMaxWidth = 300;
+    private const double ListMessageMaxWidth = 380;
+    private const double ListScrollMaxHeight = 180;
     private static readonly IBrush WarningFill = new SolidColorBrush(Color.Parse("#E6A817"));
+    private static readonly IBrush ListBorderBrush = new SolidColorBrush(Color.Parse("#40808080"));
 
     private readonly Window owner;
 
@@ -40,13 +44,28 @@ public sealed class UserInteractionService : IUserInteractionService
     {
         ArgumentNullException.ThrowIfNull(title);
         ArgumentNullException.ThrowIfNull(message);
-        return this.ShowYesNoAsync(title, message);
+        return this.ShowConfirmAsync(title, message, items: null, confirmLabel: "Yes", cancelLabel: "No");
+    }
+
+    public Task<bool> ConfirmWithListAsync(
+        string title,
+        string message,
+        IReadOnlyList<string> items,
+        string confirmLabel,
+        string cancelLabel)
+    {
+        ArgumentNullException.ThrowIfNull(title);
+        ArgumentNullException.ThrowIfNull(message);
+        ArgumentNullException.ThrowIfNull(items);
+        ArgumentException.ThrowIfNullOrWhiteSpace(confirmLabel);
+        ArgumentException.ThrowIfNullOrWhiteSpace(cancelLabel);
+        return this.ShowConfirmAsync(title, message, items, confirmLabel, cancelLabel);
     }
 
     private async Task ShowAcknowledgmentAsync(string title, string message, bool scroll, double scrollMaxHeight)
     {
-        var w = CreateDialogWindow(title);
-        var stack = CreateMessageStack(message, scroll, scrollMaxHeight);
+        var w = CreateDialogWindow(title, DialogWidth);
+        var stack = CreateMessageStack(message, MessageMaxWidth, scroll, scrollMaxHeight);
         var ok = new Button { Content = "OK", HorizontalAlignment = HorizontalAlignment.Right };
         ok.Click += (_, _) => w.Close();
         stack.Children.Add(ok);
@@ -54,55 +73,100 @@ public sealed class UserInteractionService : IUserInteractionService
         await w.ShowDialog(this.owner);
     }
 
-    private async Task<bool> ShowYesNoAsync(string title, string message)
+    private async Task<bool> ShowConfirmAsync(
+        string title,
+        string message,
+        IReadOnlyList<string>? items,
+        string confirmLabel,
+        string cancelLabel)
     {
+        var hasItems = items is { Count: > 0 };
         var tcs = new TaskCompletionSource<bool>();
-        var w = CreateDialogWindow(title);
-        var stack = CreateMessageStack(message, scroll: false, scrollMaxHeight: 0);
+        var w = CreateDialogWindow(title, hasItems ? ListDialogWidth : DialogWidth);
+        var stack = CreateMessageStack(
+            message,
+            hasItems ? ListMessageMaxWidth : MessageMaxWidth,
+            scroll: false,
+            scrollMaxHeight: 0);
+        if (hasItems)
+        {
+            stack.Children.Add(CreateItemsList(items!));
+        }
+
         var buttons = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             Spacing = 8,
             HorizontalAlignment = HorizontalAlignment.Right,
         };
-        var yes = new Button { Content = "Yes" };
-        var no = new Button { Content = "No", IsCancel = true };
-        yes.Click += (_, _) =>
+        var confirm = new Button { Content = confirmLabel };
+        var cancel = new Button { Content = cancelLabel, IsCancel = true };
+        confirm.Click += (_, _) =>
         {
             tcs.TrySetResult(true);
             w.Close();
         };
-        no.Click += (_, _) =>
+        cancel.Click += (_, _) =>
         {
             tcs.TrySetResult(false);
             w.Close();
         };
         w.Closed += (_, _) => tcs.TrySetResult(false);
-        buttons.Children.Add(yes);
-        buttons.Children.Add(no);
+        buttons.Children.Add(confirm);
+        buttons.Children.Add(cancel);
         stack.Children.Add(buttons);
         w.Content = stack;
         await w.ShowDialog(this.owner);
         return await tcs.Task;
     }
 
-    private static Window CreateDialogWindow(string title)
+    private static Control CreateItemsList(IReadOnlyList<string> items)
+    {
+        var listPanel = new StackPanel { Spacing = 4 };
+        foreach (var item in items)
+        {
+            listPanel.Children.Add(new TextBlock
+            {
+                Text = $"• {item}",
+                TextWrapping = TextWrapping.Wrap,
+            });
+        }
+
+        return new Border
+        {
+            BorderBrush = ListBorderBrush,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(4),
+            Padding = new Thickness(8),
+            Child = new ScrollViewer
+            {
+                Content = listPanel,
+                MaxHeight = ListScrollMaxHeight,
+            },
+        };
+    }
+
+    private static Window CreateDialogWindow(string title, double width)
         => new()
         {
             Title = title,
-            Width = DialogWidth,
+            Width = width,
             SizeToContent = SizeToContent.Height,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             CanResize = false,
         };
 
-    private static StackPanel CreateMessageStack(string message, bool scroll, double scrollMaxHeight)
+    private static StackPanel CreateMessageStack(
+        string message,
+        double messageMaxWidth,
+        bool scroll,
+        double scrollMaxHeight)
     {
         var text = new TextBlock
         {
             Text = message,
             TextWrapping = TextWrapping.Wrap,
-            MaxWidth = MessageMaxWidth,
+            MaxWidth = messageMaxWidth,
         };
         var messageBody = scroll
             ? new ScrollViewer { Content = text, MaxHeight = scrollMaxHeight }

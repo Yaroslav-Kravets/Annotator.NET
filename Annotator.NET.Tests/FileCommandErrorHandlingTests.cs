@@ -109,4 +109,60 @@ public class FileCommandErrorHandlingTests
         Assert.Equal("Could not export YOLO dataset", ui.LastTitle);
         Assert.Equal("YOLO export failed", vm.StatusText);
     }
+
+    [AvaloniaFact]
+    public async Task Export_yolo_with_missing_images_lists_them_and_aborts_when_user_cancels()
+    {
+        using var scope = new AppIoTestScope();
+        var fs = scope.FileSystem;
+        var exportRoot = InMemoryFileSystem.UnderRoot(fs, "out");
+        var existingImage = InMemoryFileSystem.PreparePath(fs, "imgs", "present.png");
+        var missingImage = InMemoryFileSystem.UnderRoot(fs, "imgs", "missing.png");
+        fs.File.WriteAllBytes(existingImage, TinyPng);
+
+        var ui = new StubUserInteractionService { ConfirmResult = false };
+        var vm = new MainViewModel();
+        vm.AttachServices(new StubFileDialogService { ExportFolderPath = exportRoot }, ui);
+        vm.AddImages([existingImage, missingImage]);
+
+        await vm.ExportYoloCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, ui.ConfirmWithListCallCount);
+        Assert.Equal("Missing images — YOLO export", ui.LastConfirmTitle);
+        Assert.NotNull(ui.LastConfirmItems);
+        Assert.Equal(new[] { missingImage }, ui.LastConfirmItems);
+        Assert.Equal("Continue without missing", ui.LastConfirmLabel);
+        Assert.Equal("Cancel export", ui.LastCancelLabel);
+        Assert.Equal(0, ui.ShowValidationCallCount);
+        Assert.False(fs.Directory.Exists(exportRoot));
+        Assert.Equal("YOLO export cancelled (1 missing)", vm.StatusText);
+    }
+
+    [AvaloniaFact]
+    public async Task Export_yolo_with_missing_images_lists_them_and_exports_remaining_when_user_confirms()
+    {
+        using var scope = new AppIoTestScope();
+        var fs = scope.FileSystem;
+        var exportRoot = InMemoryFileSystem.UnderRoot(fs, "out");
+        var existingImage = InMemoryFileSystem.PreparePath(fs, "imgs", "present.png");
+        var missing1 = InMemoryFileSystem.UnderRoot(fs, "imgs", "gone1.png");
+        var missing2 = InMemoryFileSystem.UnderRoot(fs, "imgs", "gone2.png");
+        fs.File.WriteAllBytes(existingImage, TinyPng);
+
+        var ui = new StubUserInteractionService { ConfirmResult = true };
+        var vm = new MainViewModel();
+        vm.AttachServices(new StubFileDialogService { ExportFolderPath = exportRoot }, ui);
+        vm.AddImages([existingImage, missing1, missing2]);
+
+        await vm.ExportYoloCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, ui.ConfirmWithListCallCount);
+        Assert.NotNull(ui.LastConfirmItems);
+        Assert.Equal(new[] { missing1, missing2 }, ui.LastConfirmItems);
+        Assert.Equal(0, ui.ShowValidationCallCount);
+        Assert.Single(fs.Directory.GetFiles(fs.Path.Combine(exportRoot, "detect", "images", "train")));
+        Assert.True(fs.File.Exists(fs.Path.Combine(exportRoot, "detect", "images", "train", "present.png")));
+        Assert.True(fs.File.Exists(fs.Path.Combine(exportRoot, "detect", "labels", "train", "present.txt")));
+        Assert.Equal($"Exported YOLO dataset to {exportRoot} (skipped 2 missing)", vm.StatusText);
+    }
 }

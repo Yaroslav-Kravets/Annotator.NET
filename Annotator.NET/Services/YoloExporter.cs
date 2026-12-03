@@ -13,29 +13,51 @@ using YamlDotNet.Serialization.NamingConventions;
 
 public static class YoloExporter
 {
-    public static void Export(AnnotationProject project, string rootFolder)
+    public static IReadOnlyList<ImageItem> FindMissingImages(AnnotationProject project)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+
+        var fs = AppIo.FileSystem;
+        var missing = new List<ImageItem>();
+        foreach (var image in project.Images)
+        {
+            if (IsMissingImage(fs, image))
+            {
+                missing.Add(image);
+            }
+        }
+
+        return missing;
+    }
+
+    public static void Export(AnnotationProject project, string rootFolder, bool skipMissingImages = false)
     {
         ArgumentNullException.ThrowIfNull(project);
         ArgumentException.ThrowIfNullOrWhiteSpace(rootFolder);
 
         var fs = AppIo.FileSystem;
-        fs.Directory.CreateDirectory(rootFolder);
         var detectRoot = fs.Path.Combine(rootFolder, "detect");
         var segmentRoot = fs.Path.Combine(rootFolder, "segment");
-        var entries = BuildExportPlan(fs, project.Images, detectRoot, segmentRoot);
+        var entries = BuildExportPlan(fs, project.Images, detectRoot, segmentRoot, skipMissingImages);
         var classMap = BuildClassExportMap(project.Classes, entries);
 
+        fs.Directory.CreateDirectory(rootFolder);
         ExportDataset(entries, classMap, detectRoot, detect: true);
         ExportDataset(entries, classMap, segmentRoot, detect: false);
     }
+
+    private static bool IsMissingImage(IFileSystem fs, ImageItem image)
+        => string.IsNullOrWhiteSpace(image.AbsolutePath) || !fs.File.Exists(image.AbsolutePath);
 
     private static List<ExportEntry> BuildExportPlan(
         IFileSystem fs,
         IReadOnlyList<ImageItem> images,
         string detectRoot,
-        string segmentRoot)
+        string segmentRoot,
+        bool skipMissingImages)
     {
         var entries = new List<ExportEntry>();
+        var missing = new List<ImageItem>();
         var usedStems = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var detectImagesDir = fs.Path.GetFullPath(fs.Path.Combine(detectRoot, "images", "train"));
         var segmentImagesDir = fs.Path.GetFullPath(fs.Path.Combine(segmentRoot, "images", "train"));
@@ -43,8 +65,13 @@ public static class YoloExporter
 
         foreach (var image in images)
         {
-            if (string.IsNullOrWhiteSpace(image.AbsolutePath) || !fs.File.Exists(image.AbsolutePath))
+            if (IsMissingImage(fs, image))
             {
+                if (!skipMissingImages)
+                {
+                    missing.Add(image);
+                }
+
                 continue;
             }
 
@@ -60,6 +87,18 @@ public static class YoloExporter
             var rawStem = fs.Path.GetFileNameWithoutExtension(fullSrc);
             var stem = AllocateUniqueStem(rawStem, usedStems);
             entries.Add(new ExportEntry(image, stem + ext, stem));
+        }
+
+        if (missing.Count > 0)
+        {
+            var validation = new ValidationResult();
+            foreach (var image in missing)
+            {
+                var label = string.IsNullOrWhiteSpace(image.AbsolutePath) ? "(empty path)" : image.AbsolutePath;
+                validation.AddError($"Missing image file: {label}");
+            }
+
+            throw new ProjectValidationException(validation);
         }
 
         return entries;

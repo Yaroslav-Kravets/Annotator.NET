@@ -251,12 +251,33 @@ public class YoloFormatTests
             },
         };
 
-        YoloExporter.Export(project, exportRoot);
+        YoloExporter.Export(project, exportRoot, skipMissingImages: true);
 
         Assert.Empty(fs.Directory.GetFiles(fs.Path.Combine(exportRoot, "detect", "images", "train")));
         Assert.Empty(fs.Directory.GetFiles(fs.Path.Combine(exportRoot, "detect", "labels", "train")));
         Assert.Empty(fs.Directory.GetFiles(fs.Path.Combine(exportRoot, "segment", "images", "train")));
         Assert.Empty(fs.Directory.GetFiles(fs.Path.Combine(exportRoot, "segment", "labels", "train")));
+    }
+
+    [Fact]
+    public void Export_throws_validation_error_for_missing_image_by_default_without_modifying_output()
+    {
+        using var scope = new AppIoTestScope();
+        var fs = scope.FileSystem;
+        var missingPath = InMemoryFileSystem.UnderRoot(fs, "imgs", "ghost.png");
+        var exportRoot = InMemoryFileSystem.PreparePath(fs, "out");
+        var existingOutput = InMemoryFileSystem.PreparePath(fs, "out", "detect", "images", "train", "keep.png");
+        fs.File.WriteAllBytes(existingOutput, TinyPng);
+
+        var project = new AnnotationProject
+        {
+            Classes = { new LabelClass { Id = 0, Name = "cat" } },
+            Images = { new ImageItem { AbsolutePath = missingPath } },
+        };
+
+        var ex = Assert.Throws<ProjectValidationException>(() => YoloExporter.Export(project, exportRoot));
+        Assert.Contains("ghost.png", ex.Message, StringComparison.Ordinal);
+        Assert.True(fs.File.Exists(existingOutput));
     }
 
     [Fact]

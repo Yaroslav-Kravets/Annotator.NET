@@ -11,4 +11,11 @@ public interface IUserInteractionService
     Task ShowValidationAsync(string title, ValidationResult result);
 
     Task<bool> ConfirmAsync(string title, string message);
+
+    Task<bool> ConfirmWithListAsync(
+        string title,
+        string message,
+        IReadOnlyList<string> items,
+        string confirmLabel,
+        string cancelLabel);
 }

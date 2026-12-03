@@ -14,9 +14,21 @@ internal sealed class StubUserInteractionService : IUserInteractionService
 
     public int ShowValidationCallCount { get; private set; }
 
+    public int ConfirmWithListCallCount { get; private set; }
+
     public string? LastTitle { get; private set; }
 
     public ValidationResult? LastValidationResult { get; private set; }
+
+    public string? LastConfirmTitle { get; private set; }
+
+    public string? LastConfirmMessage { get; private set; }
+
+    public IReadOnlyList<string>? LastConfirmItems { get; private set; }
+
+    public string? LastConfirmLabel { get; private set; }
+
+    public string? LastCancelLabel { get; private set; }
 
     public Task ShowValidationAsync(string title, ValidationResult result)
     {
@@ -27,4 +39,20 @@ internal sealed class StubUserInteractionService : IUserInteractionService
     }
 
     public Task<bool> ConfirmAsync(string title, string message) => Task.FromResult(this.ConfirmResult);
+
+    public Task<bool> ConfirmWithListAsync(
+        string title,
+        string message,
+        IReadOnlyList<string> items,
+        string confirmLabel,
+        string cancelLabel)
+    {
+        this.ConfirmWithListCallCount++;
+        this.LastConfirmTitle = title;
+        this.LastConfirmMessage = message;
+        this.LastConfirmItems = items.ToList();
+        this.LastConfirmLabel = confirmLabel;
+        this.LastCancelLabel = cancelLabel;
+        return Task.FromResult(this.ConfirmResult);
+    }
 }

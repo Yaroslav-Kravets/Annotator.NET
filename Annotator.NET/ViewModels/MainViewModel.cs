@@ -613,9 +613,31 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand(CanExecute = nameof(CanExportYolo))]
     private async Task ExportYoloAsync()
     {
-        if (this.dialogs is null)
+        if (this.dialogs is null || this.ui is null)
         {
             return;
+        }
+
+        var missing = YoloExporter.FindMissingImages(this.Project);
+        var skipMissing = false;
+        if (missing.Count > 0)
+        {
+            var missingItems = missing
+                .Select(i => string.IsNullOrWhiteSpace(i.AbsolutePath) ? "(empty path)" : i.AbsolutePath)
+                .ToList();
+            var proceed = await this.ui.ConfirmWithListAsync(
+                "Missing images — YOLO export",
+                $"{missing.Count} of {this.Project.Images.Count} image(s) are missing on disk and cannot be exported. Continue exporting without them, or cancel?",
+                missingItems,
+                confirmLabel: "Continue without missing",
+                cancelLabel: "Cancel export");
+            if (!proceed)
+            {
+                this.StatusText = $"YOLO export cancelled ({missing.Count} missing)";
+                return;
+            }
+
+            skipMissing = true;
         }
 
         var folder = await this.dialogs.PickExportFolderAsync();
@@ -627,8 +649,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
         await this.RunFileOperationAsync("Could not export YOLO dataset", "YOLO export failed", () =>
         {
             this.Project.Classes = this.Classes.ToList();
-            YoloExporter.Export(this.Project, folder);
-            this.StatusText = $"Exported YOLO dataset to {folder}";
+            YoloExporter.Export(this.Project, folder, skipMissingImages: skipMissing);
+            this.StatusText = skipMissing
+                ? $"Exported YOLO dataset to {folder} (skipped {missing.Count} missing)"
+                : $"Exported YOLO dataset to {folder}";
             return Task.CompletedTask;
         });
     }
