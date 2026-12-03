@@ -62,6 +62,52 @@ public sealed class UserInteractionService : IUserInteractionService
         return this.ShowConfirmAsync(title, message, items, confirmLabel, cancelLabel);
     }
 
+    public Task<UnsavedChangesChoice> ConfirmUnsavedChangesAsync(string title, string message)
+    {
+        ArgumentNullException.ThrowIfNull(title);
+        ArgumentNullException.ThrowIfNull(message);
+        return this.ShowUnsavedChangesAsync(title, message);
+    }
+
+    private async Task<UnsavedChangesChoice> ShowUnsavedChangesAsync(string title, string message)
+    {
+        var tcs = new TaskCompletionSource<UnsavedChangesChoice>();
+        var w = CreateDialogWindow(title, DialogWidth);
+        var stack = CreateMessageStack(message, MessageMaxWidth, scroll: false, scrollMaxHeight: 0);
+        var buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            HorizontalAlignment = HorizontalAlignment.Right,
+        };
+        var save = new Button { Content = "Save" };
+        var discard = new Button { Content = "Discard" };
+        var cancel = new Button { Content = "Cancel", IsCancel = true };
+        save.Click += (_, _) =>
+        {
+            tcs.TrySetResult(UnsavedChangesChoice.Save);
+            w.Close();
+        };
+        discard.Click += (_, _) =>
+        {
+            tcs.TrySetResult(UnsavedChangesChoice.Discard);
+            w.Close();
+        };
+        cancel.Click += (_, _) =>
+        {
+            tcs.TrySetResult(UnsavedChangesChoice.Cancel);
+            w.Close();
+        };
+        w.Closed += (_, _) => tcs.TrySetResult(UnsavedChangesChoice.Cancel);
+        buttons.Children.Add(save);
+        buttons.Children.Add(discard);
+        buttons.Children.Add(cancel);
+        stack.Children.Add(buttons);
+        w.Content = stack;
+        await w.ShowDialog(this.owner);
+        return await tcs.Task;
+    }
+
     private async Task ShowAcknowledgmentAsync(string title, string message, bool scroll, double scrollMaxHeight)
     {
         var w = CreateDialogWindow(title, DialogWidth);

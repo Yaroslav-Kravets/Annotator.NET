@@ -14,7 +14,7 @@ All work happens in an open **project** in the app: image paths, class labels, a
 4. Optionally **Export classes** / **Import classes** (`.annotator-classes.json`) to reuse the same label set across projects.
 5. **Export YOLO** when the set is ready for training.
 
-Until you save a project file, closing the app discards unsaved work.
+If you have unsaved changes, closing the app or loading another project prompts you to save, discard, or cancel.
 
 ## Features
 

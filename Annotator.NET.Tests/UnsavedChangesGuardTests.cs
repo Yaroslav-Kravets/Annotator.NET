@@ -1,0 +1,181 @@
+// ---------------------------------------------------------------------------
+// Project: YOLO Image Annotator.NET
+// Copyright (c) beeengine
+// Author: Yaroslav Kravets <beeengine1983@gmail.com>
+// ---------------------------------------------------------------------------
+
+namespace Annotator.NET.Tests;
+
+using Annotator.NET.FileSystem.TestSupport;
+using Annotator.NET.Models;
+using Annotator.NET.Services;
+using Annotator.NET.ViewModels;
+using Annotator.NET.Views;
+using Avalonia.Headless.XUnit;
+using Avalonia.Threading;
+using Xunit;
+
+public class UnsavedChangesGuardTests
+{
+    private static readonly byte[] TinyPng = Convert.FromBase64String(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");
+
+    [AvaloniaFact]
+    public async Task Load_project_when_dirty_aborts_on_cancel()
+    {
+        using var scope = new AppIoTestScope();
+        var otherPath = SaveSampleProject(scope, "other.annotator.json", "otherClass");
+        var ui = new StubUserInteractionService { UnsavedChangesResult = UnsavedChangesChoice.Cancel };
+        var vm = new MainViewModel();
+        vm.AttachServices(new StubFileDialogService { LoadProjectPath = otherPath }, ui);
+        vm.AddClassCommand.Execute(null);
+
+        await vm.LoadProjectCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, ui.ConfirmUnsavedChangesCallCount);
+        Assert.Equal("Load project", ui.LastUnsavedChangesTitle);
+        Assert.True(vm.IsDirty);
+        Assert.Single(vm.Classes);
+        Assert.Equal("class0", vm.Classes[0].Name);
+        Assert.Null(vm.ProjectFilePath);
+    }
+
+    [AvaloniaFact]
+    public async Task Load_project_when_dirty_loads_new_project_on_discard()
+    {
+        using var scope = new AppIoTestScope();
+        var otherPath = SaveSampleProject(scope, "other.annotator.json", "otherClass");
+        var ui = new StubUserInteractionService { UnsavedChangesResult = UnsavedChangesChoice.Discard };
+        var vm = new MainViewModel();
+        vm.AttachServices(new StubFileDialogService { LoadProjectPath = otherPath }, ui);
+        vm.AddClassCommand.Execute(null);
+
+        await vm.LoadProjectCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, ui.ConfirmUnsavedChangesCallCount);
+        Assert.False(vm.IsDirty);
+        Assert.Single(vm.Classes);
+        Assert.Equal("otherClass", vm.Classes[0].Name);
+        Assert.Equal(otherPath, vm.ProjectFilePath);
+    }
+
+    [AvaloniaFact]
+    public async Task Load_project_when_dirty_saves_before_loading_on_save()
+    {
+        using var scope = new AppIoTestScope();
+        var currentSavePath = InMemoryFileSystem.PreparePath(scope.FileSystem, "current.annotator.json");
+        var otherPath = SaveSampleProject(scope, "other.annotator.json", "otherClass");
+        var ui = new StubUserInteractionService { UnsavedChangesResult = UnsavedChangesChoice.Save };
+        var vm = new MainViewModel();
+        vm.AttachServices(
+            new StubFileDialogService
+            {
+                SaveProjectPath = () => currentSavePath,
+                LoadProjectPath = otherPath,
+            },
+            ui);
+        vm.AddClassCommand.Execute(null);
+
+        await vm.LoadProjectCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, ui.ConfirmUnsavedChangesCallCount);
+        Assert.True(scope.FileSystem.File.Exists(currentSavePath));
+        var (savedCurrent, _) = ProjectStore.Load(currentSavePath);
+        Assert.Single(savedCurrent.Classes);
+        Assert.Equal("class0", savedCurrent.Classes[0].Name);
+
+        Assert.False(vm.IsDirty);
+        Assert.Single(vm.Classes);
+        Assert.Equal("otherClass", vm.Classes[0].Name);
+        Assert.Equal(otherPath, vm.ProjectFilePath);
+    }
+
+    [AvaloniaFact]
+    public async Task Load_project_when_dirty_aborts_when_save_is_cancelled()
+    {
+        using var scope = new AppIoTestScope();
+        var otherPath = SaveSampleProject(scope, "other.annotator.json", "otherClass");
+        var ui = new StubUserInteractionService { UnsavedChangesResult = UnsavedChangesChoice.Save };
+        var vm = new MainViewModel();
+        vm.AttachServices(
+            new StubFileDialogService
+            {
+                SaveProjectPath = () => null,
+                LoadProjectPath = otherPath,
+            },
+            ui);
+        vm.AddClassCommand.Execute(null);
+
+        await vm.LoadProjectCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, ui.ConfirmUnsavedChangesCallCount);
+        Assert.True(vm.IsDirty);
+        Assert.Single(vm.Classes);
+        Assert.Equal("class0", vm.Classes[0].Name);
+        Assert.Null(vm.ProjectFilePath);
+    }
+
+    [AvaloniaFact]
+    public async Task ConfirmDiscardOrSaveAsync_skips_prompt_when_project_is_clean()
+    {
+        using var scope = new AppIoTestScope();
+        var ui = new StubUserInteractionService { UnsavedChangesResult = UnsavedChangesChoice.Cancel };
+        var vm = new MainViewModel();
+        vm.AttachServices(new StubFileDialogService(), ui);
+
+        var allowed = await vm.ConfirmDiscardOrSaveAsync("Unsaved changes");
+
+        Assert.True(allowed);
+        Assert.Equal(0, ui.ConfirmUnsavedChangesCallCount);
+    }
+
+    [AvaloniaFact]
+    public void MainWindow_closing_cancels_when_dirty_and_closes_when_discarded_or_saved()
+    {
+        using var scope = new AppIoTestScope();
+        var savePath = InMemoryFileSystem.PreparePath(scope.FileSystem, "on-close.annotator.json");
+        var ui = new StubUserInteractionService { UnsavedChangesResult = UnsavedChangesChoice.Cancel };
+        var dialogs = new StubFileDialogService { SaveProjectPath = () => savePath };
+        using var vm = new MainViewModel();
+        var window = new MainWindow { DataContext = vm };
+        var closed = false;
+        window.Closed += (_, _) => closed = true;
+
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        vm.AttachServices(dialogs, ui);
+        vm.AddClassCommand.Execute(null);
+        Assert.True(vm.IsDirty);
+
+        window.Close();
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.False(closed);
+        Assert.Equal(1, ui.ConfirmUnsavedChangesCallCount);
+        Assert.Equal("Unsaved changes", ui.LastUnsavedChangesTitle);
+
+        ui.UnsavedChangesResult = UnsavedChangesChoice.Save;
+        window.Close();
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.True(closed);
+        Assert.Equal(2, ui.ConfirmUnsavedChangesCallCount);
+        Assert.False(vm.IsDirty);
+        Assert.True(scope.FileSystem.File.Exists(savePath));
+    }
+
+    private static string SaveSampleProject(AppIoTestScope scope, string fileName, string className)
+    {
+        var fs = scope.FileSystem;
+        var imgPath = InMemoryFileSystem.PreparePath(fs, "imgs", $"{className}.png");
+        fs.File.WriteAllBytes(imgPath, TinyPng);
+        var projectPath = InMemoryFileSystem.PreparePath(fs, fileName);
+        var project = new AnnotationProject
+        {
+            Classes = { new LabelClass { Id = 0, Name = className, ColorArgb = "#FF4FC3F7" } },
+            Images = { new ImageItem { AbsolutePath = imgPath } },
+        };
+        ProjectStore.Save(project, projectPath);
+        return projectPath;
+    }
+}

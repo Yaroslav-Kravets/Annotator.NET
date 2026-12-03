@@ -18,4 +18,6 @@ public interface IUserInteractionService
         IReadOnlyList<string> items,
         string confirmLabel,
         string cancelLabel);
+
+    Task<UnsavedChangesChoice> ConfirmUnsavedChangesAsync(string title, string message);
 }

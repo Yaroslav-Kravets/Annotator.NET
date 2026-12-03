@@ -12,9 +12,13 @@ internal sealed class StubUserInteractionService : IUserInteractionService
 {
     public bool ConfirmResult { get; set; }
 
+    public UnsavedChangesChoice UnsavedChangesResult { get; set; } = UnsavedChangesChoice.Discard;
+
     public int ShowValidationCallCount { get; private set; }
 
     public int ConfirmWithListCallCount { get; private set; }
+
+    public int ConfirmUnsavedChangesCallCount { get; private set; }
 
     public string? LastTitle { get; private set; }
 
@@ -29,6 +33,8 @@ internal sealed class StubUserInteractionService : IUserInteractionService
     public string? LastConfirmLabel { get; private set; }
 
     public string? LastCancelLabel { get; private set; }
+
+    public string? LastUnsavedChangesTitle { get; private set; }
 
     public Task ShowValidationAsync(string title, ValidationResult result)
     {
@@ -54,5 +60,12 @@ internal sealed class StubUserInteractionService : IUserInteractionService
         this.LastConfirmLabel = confirmLabel;
         this.LastCancelLabel = cancelLabel;
         return Task.FromResult(this.ConfirmResult);
+    }
+
+    public Task<UnsavedChangesChoice> ConfirmUnsavedChangesAsync(string title, string message)
+    {
+        this.ConfirmUnsavedChangesCallCount++;
+        this.LastUnsavedChangesTitle = title;
+        return Task.FromResult(this.UnsavedChangesResult);
     }
 }

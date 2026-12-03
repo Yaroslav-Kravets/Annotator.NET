@@ -20,6 +20,8 @@ using CommunityToolkit.Mvvm.Input;
 public partial class MainWindow : Window
 {
     private bool syncingView;
+    private bool allowClose;
+    private bool handlingClose;
     private MenuItem? removeImageMenuItem;
 
     public MainWindow()
@@ -27,6 +29,7 @@ public partial class MainWindow : Window
         this.InitializeComponent();
         this.Title = AppBranding.DisplayName;
         this.Loaded += this.OnLoaded;
+        this.Closing += this.OnClosing;
         this.KeyDown += this.OnKeyDown;
         this.Canvas.ViewTransformChanged += (_, _) => this.SyncViewControls();
         this.HorizontalScroll.ValueChanged += (_, e) => this.OnHorizontalScrollChanged(e.NewValue);
@@ -84,6 +87,34 @@ public partial class MainWindow : Window
             this.Canvas.AnnotationEditBeginning += (_, _) => vm.BeginAnnotationEdit();
             this.Canvas.AnnotationEdited += (_, _) => vm.CommitAnnotationEdit();
             this.Canvas.AnnotationEditCancelled += (_, _) => vm.CancelAnnotationEdit();
+        }
+    }
+
+    private async void OnClosing(object? sender, WindowClosingEventArgs e)
+    {
+        if (this.allowClose || this.DataContext is not MainViewModel vm || !vm.IsDirty)
+        {
+            return;
+        }
+
+        e.Cancel = true;
+        if (this.handlingClose)
+        {
+            return;
+        }
+
+        this.handlingClose = true;
+        try
+        {
+            if (await vm.ConfirmDiscardOrSaveAsync("Unsaved changes"))
+            {
+                this.allowClose = true;
+                this.Close();
+            }
+        }
+        finally
+        {
+            this.handlingClose = false;
         }
     }
 

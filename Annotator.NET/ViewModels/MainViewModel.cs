@@ -460,13 +460,35 @@ public partial class MainViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand(CanExecute = nameof(CanSaveProject))]
-    private async Task SaveProjectAsync()
+    private Task SaveProjectAsync() => this.SaveProjectCoreAsync();
+
+    public async Task<bool> ConfirmDiscardOrSaveAsync(string actionTitle)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(actionTitle);
+        if (!this.IsDirty || this.ui is null)
+        {
+            return true;
+        }
+
+        var choice = await this.ui.ConfirmUnsavedChangesAsync(
+            actionTitle,
+            "You have unsaved project changes. Do you want to save before continuing?");
+        return choice switch
+        {
+            UnsavedChangesChoice.Discard => true,
+            UnsavedChangesChoice.Save => await this.SaveProjectCoreAsync(),
+            _ => false,
+        };
+    }
+
+    private async Task<bool> SaveProjectCoreAsync()
     {
         if (this.dialogs is null)
         {
-            return;
+            return false;
         }
 
+        var saved = false;
         await this.RunFileOperationAsync("Could not save project", "Save project failed", async () =>
         {
             this.Project.Classes = this.Classes.ToList();
@@ -475,6 +497,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 ProjectStore.Save(this.Project, this.ProjectFilePath);
                 this.StatusText = $"Saved {this.ProjectFilePath}";
                 this.MarkProjectClean();
+                saved = true;
                 return;
             }
 
@@ -489,7 +512,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
             this.ProjectFilePath = path;
             this.StatusText = $"Saved {path}";
             this.MarkProjectClean();
+            saved = true;
         });
+
+        return saved;
     }
 
     [RelayCommand(CanExecute = nameof(CanLeaveImage))]
@@ -501,6 +527,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
 
         if (this.dialogs is null || this.ui is null)
+        {
+            return;
+        }
+
+        if (!await this.ConfirmDiscardOrSaveAsync("Load project"))
         {
             return;
         }

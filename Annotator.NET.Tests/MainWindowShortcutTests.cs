@@ -44,6 +44,7 @@ public class MainWindowShortcutTests
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(EditorTool.Select, vm.CurrentTool);
 
+        vm.MarkProjectClean();
         window.Close();
     }
 
@@ -146,6 +147,7 @@ public class MainWindowShortcutTests
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(second, vm.SelectedRow.Item.AbsolutePath);
 
+        vm.MarkProjectClean();
         window.Close();
     }
 
