@@ -711,9 +711,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        await this.RunFileOperationAsync("Could not import YOLO dataset", "YOLO import failed", () =>
+        await this.RunFileOperationAsync("Could not import YOLO dataset", "YOLO import failed", async () =>
         {
-            var imported = YoloImporter.ImportFromDataYaml(yaml);
+            var (imported, validation) = YoloImporter.ImportFromDataYaml(yaml);
             var pathBefore = this.ProjectFilePath;
             if (this.Edit(() => this.CopyProject(imported)))
             {
@@ -721,8 +721,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 this.history.TagImportReplacingProjectFile(pathBefore);
             }
 
-            this.StatusText = $"Imported {this.Project.Images.Count} images from {yaml}";
-            return Task.CompletedTask;
+            this.StatusText = validation.Warnings.Count > 0
+                ? $"Imported {this.Project.Images.Count} images with {validation.Warnings.Count} warning(s)."
+                : $"Imported {this.Project.Images.Count} images from {yaml}";
+            if (validation.Warnings.Count > 0)
+            {
+                await this.ui.ShowValidationAsync("Import YOLO — warnings", validation);
+            }
         });
     }
 

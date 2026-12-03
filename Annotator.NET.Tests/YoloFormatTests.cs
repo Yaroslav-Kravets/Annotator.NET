@@ -340,11 +340,13 @@ public class YoloFormatTests
         Assert.StartsWith("0 ", segmentLines[0], StringComparison.Ordinal);
         Assert.StartsWith("1 ", segmentLines[1], StringComparison.Ordinal);
 
-        var reimportedDetect = YoloImporter.ImportFromDataYaml(fs.Path.Combine(exportRoot, "detect", "data.yaml"));
+        var (reimportedDetect, detectValidation) = YoloImporter.ImportFromDataYaml(fs.Path.Combine(exportRoot, "detect", "data.yaml"));
+        Assert.Empty(detectValidation.Warnings);
         Assert.Equal(new[] { (0, "cat"), (1, "bird") }, reimportedDetect.Classes.Select(c => (c.Id, c.Name)).ToArray());
         Assert.Equal(new[] { 0, 1 }, reimportedDetect.Images[0].Annotations.Select(a => a.ClassId).ToArray());
 
-        var reimportedSegment = YoloImporter.ImportFromDataYaml(fs.Path.Combine(exportRoot, "segment", "data.yaml"));
+        var (reimportedSegment, segmentValidation) = YoloImporter.ImportFromDataYaml(fs.Path.Combine(exportRoot, "segment", "data.yaml"));
+        Assert.Empty(segmentValidation.Warnings);
         Assert.Equal(new[] { (0, "cat"), (1, "bird") }, reimportedSegment.Classes.Select(c => (c.Id, c.Name)).ToArray());
         Assert.Equal(new[] { 0, 1 }, reimportedSegment.Images[0].Annotations.Select(a => a.ClassId).ToArray());
 

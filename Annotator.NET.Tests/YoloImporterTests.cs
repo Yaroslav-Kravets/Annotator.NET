@@ -67,7 +67,7 @@ public class YoloImporterTests
     }
 
     [AvaloniaFact]
-    public async Task First_corrupt_label_line_fails_import_and_preserves_project_and_history()
+    public async Task Corrupt_label_line_is_skipped_with_warning_while_valid_lines_import()
     {
         using var scope = new AppIoTestScope();
         var fs = scope.FileSystem;
@@ -83,18 +83,18 @@ public class YoloImporterTests
         vm.AttachServices(new StubFileDialogService { DataYamlPath = yaml }, ui);
         vm.AddClassCommand.Execute(null);
         vm.ProjectFilePath = "/kept/session.annotator.json";
-        var canUndoBefore = vm.UndoCommand.CanExecute(null);
 
         await vm.ImportYoloCommand.ExecuteAsync(null);
 
         Assert.Equal(1, ui.ShowValidationCallCount);
+        Assert.Equal("Import YOLO — warnings", ui.LastTitle);
         Assert.NotNull(ui.LastValidationResult);
-        Assert.Contains(ui.LastValidationResult!.Errors, e => e.Contains("ok.txt, line 2", StringComparison.Ordinal));
-        Assert.Empty(vm.ImageRows);
-        Assert.Single(vm.Classes);
-        Assert.Equal("/kept/session.annotator.json", vm.ProjectFilePath);
-        Assert.Equal(canUndoBefore, vm.UndoCommand.CanExecute(null));
-        Assert.Equal("YOLO import failed", vm.StatusText);
+        Assert.True(ui.LastValidationResult!.IsValid);
+        Assert.Contains(ui.LastValidationResult.Warnings, w => w.Contains("ok.txt, line 2", StringComparison.Ordinal));
+        Assert.Single(vm.ImageRows);
+        Assert.Single(vm.Project.Images[0].Annotations);
+        Assert.Null(vm.ProjectFilePath);
+        Assert.Equal("Imported 1 images with 1 warning(s).", vm.StatusText);
     }
 
     [Fact]
@@ -112,24 +112,29 @@ public class YoloImporterTests
     }
 
     [Fact]
-    public void Unknown_class_id_in_label_fails_with_file_and_line()
+    public void Unknown_class_id_in_label_skips_line_and_records_warning()
     {
         using var scope = new AppIoTestScope();
         var fs = scope.FileSystem;
         var img = InMemoryFileSystem.PreparePath(fs, "ds", "images", "train", "a.png");
         fs.File.WriteAllBytes(img, TinyPng);
         var lbl = InMemoryFileSystem.PreparePath(fs, "ds", "labels", "train", "a.txt");
-        fs.File.WriteAllText(lbl, "3 0.5 0.5 0.2 0.2\n");
+        fs.File.WriteAllText(lbl, "3 0.5 0.5 0.2 0.2\n0 0.5 0.5 0.2 0.2\n");
         var yaml = InMemoryFileSystem.PreparePath(fs, "ds", "data.yaml");
         fs.File.WriteAllText(yaml, "path: .\ntrain: images/train\nnames:\n  - cat\n");
 
-        var ex = Assert.Throws<ProjectValidationException>(() => YoloImporter.ImportFromDataYaml(yaml));
-        Assert.Contains("a.txt, line 1", ex.Message, StringComparison.Ordinal);
-        Assert.Contains("3", ex.Message, StringComparison.Ordinal);
+        var (project, validation) = YoloImporter.ImportFromDataYaml(yaml);
+        Assert.True(validation.IsValid);
+        var warning = Assert.Single(validation.Warnings);
+        Assert.Contains("a.txt, line 1", warning, StringComparison.Ordinal);
+        Assert.Contains("3", warning, StringComparison.Ordinal);
+        var importedImg = Assert.Single(project.Images);
+        var ann = Assert.Single(importedImg.Annotations);
+        Assert.Equal(0, ann.ClassId);
     }
 
     [Fact]
-    public void Missing_image_in_split_list_fails_immediately()
+    public void Missing_image_in_split_list_is_skipped_with_warning()
     {
         using var scope = new AppIoTestScope();
         var fs = scope.FileSystem;
@@ -140,12 +145,16 @@ public class YoloImporterTests
         var yaml = InMemoryFileSystem.PreparePath(fs, "ds", "data.yaml");
         fs.File.WriteAllText(yaml, "path: .\ntrain: train.txt\nnames:\n  - cat\n");
 
-        var ex = Assert.Throws<ProjectValidationException>(() => YoloImporter.ImportFromDataYaml(yaml));
-        Assert.Contains("train.txt, line 2", ex.Message, StringComparison.Ordinal);
+        var (project, validation) = YoloImporter.ImportFromDataYaml(yaml);
+        Assert.True(validation.IsValid);
+        var warning = Assert.Single(validation.Warnings);
+        Assert.Contains("train.txt, line 2", warning, StringComparison.Ordinal);
+        var importedImg = Assert.Single(project.Images);
+        Assert.Equal("ok.png", importedImg.FileName);
     }
 
     [Fact]
-    public void Out_of_bounds_box_fails_immediately()
+    public void Out_of_bounds_box_is_skipped_with_warning()
     {
         using var scope = new AppIoTestScope();
         var fs = scope.FileSystem;
@@ -156,8 +165,12 @@ public class YoloImporterTests
         var yaml = InMemoryFileSystem.PreparePath(fs, "ds", "data.yaml");
         fs.File.WriteAllText(yaml, "path: .\ntrain: images/train\nnames:\n  - cat\n");
 
-        var ex = Assert.Throws<ProjectValidationException>(() => YoloImporter.ImportFromDataYaml(yaml));
-        Assert.Contains("a.txt, line 1", ex.Message, StringComparison.Ordinal);
+        var (project, validation) = YoloImporter.ImportFromDataYaml(yaml);
+        Assert.True(validation.IsValid);
+        var warning = Assert.Single(validation.Warnings);
+        Assert.Contains("a.txt, line 1", warning, StringComparison.Ordinal);
+        var importedImg = Assert.Single(project.Images);
+        Assert.Empty(importedImg.Annotations);
     }
 
     [Fact]
@@ -224,7 +237,8 @@ public class YoloImporterTests
         var exportRoot = InMemoryFileSystem.UnderRoot(fs, "out");
         YoloExporter.Export(project, exportRoot);
 
-        var detectProject = YoloImporter.ImportFromDataYaml(fs.Path.Combine(exportRoot, "detect", "data.yaml"));
+        var (detectProject, detectValidation) = YoloImporter.ImportFromDataYaml(fs.Path.Combine(exportRoot, "detect", "data.yaml"));
+        Assert.Empty(detectValidation.Warnings);
         Assert.Equal(2, detectProject.Classes.Count);
         Assert.Equal("cat", detectProject.Classes[0].Name);
         Assert.Equal("dog", detectProject.Classes[1].Name);
@@ -238,7 +252,8 @@ public class YoloImporterTests
         Assert.Equal(0.3, catBox.Box.Width, 4);
         Assert.Equal(0.4, catBox.Box.Height, 4);
 
-        var segmentProject = YoloImporter.ImportFromDataYaml(fs.Path.Combine(exportRoot, "segment", "data.yaml"));
+        var (segmentProject, segmentValidation) = YoloImporter.ImportFromDataYaml(fs.Path.Combine(exportRoot, "segment", "data.yaml"));
+        Assert.Empty(segmentValidation.Warnings);
         Assert.Equal(2, segmentProject.Classes.Count);
         Assert.Equal(2, segmentProject.Images.Count);
         var segmentAnns = segmentProject.Images.SelectMany(i => i.Annotations).ToList();
@@ -265,7 +280,8 @@ public class YoloImporterTests
         var yaml = InMemoryFileSystem.PreparePath(fs, "ds", "data.yaml");
         fs.File.WriteAllText(yaml, "path: .\ntrain: train.txt\nnames:\n  - cat\n  - dog\n");
 
-        var imported = YoloImporter.ImportFromDataYaml(yaml);
+        var (imported, validation) = YoloImporter.ImportFromDataYaml(yaml);
+        Assert.Empty(validation.Warnings);
 
         Assert.Equal(2, imported.Classes.Count);
         Assert.Equal("cat", imported.Classes[0].Name);

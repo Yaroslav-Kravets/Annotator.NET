@@ -14,7 +14,7 @@ using YamlDotNet.RepresentationModel;
 
 public static class YoloImporter
 {
-    public static AnnotationProject ImportFromDataYaml(string dataYamlPath)
+    public static (AnnotationProject Project, ValidationResult Validation) ImportFromDataYaml(string dataYamlPath)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dataYamlPath);
 
@@ -32,19 +32,21 @@ public static class YoloImporter
 
         var classes = ParseNames(root);
         var project = new AnnotationProject { Classes = classes };
+        var validation = new ValidationResult();
         var knownClassIds = classes.Select(c => c.Id).ToHashSet();
         var pathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
         var seenImages = new HashSet<string>(pathComparer);
 
-        ImportSplit(fs, datasetRoot, "train", GetNode(root, "train"), project, knownClassIds, seenImages);
-        ImportSplit(fs, datasetRoot, "val", GetNode(root, "val"), project, knownClassIds, seenImages);
+        ImportSplit(fs, datasetRoot, "train", GetNode(root, "train"), project, knownClassIds, seenImages, validation);
+        ImportSplit(fs, datasetRoot, "val", GetNode(root, "val"), project, knownClassIds, seenImages, validation);
 
         if (project.Images.Count == 0)
         {
-            throw Fail("No images were found in this YOLO dataset.");
+            validation.AddError("No images were found in this YOLO dataset.");
+            throw new ProjectValidationException(validation);
         }
 
-        return project;
+        return (project, validation);
     }
 
     private static ProjectValidationException Fail(string message)
@@ -174,14 +176,15 @@ public static class YoloImporter
         YamlNode? spec,
         AnnotationProject project,
         HashSet<int> knownClassIds,
-        HashSet<string> seenImages)
+        HashSet<string> seenImages,
+        ValidationResult validation)
     {
         if (spec is null)
         {
             return;
         }
 
-        foreach (var fullImagePath in ResolveImagePaths(fs, datasetRoot, splitName, spec))
+        foreach (var fullImagePath in ResolveImagePaths(fs, datasetRoot, splitName, spec, validation))
         {
             if (!seenImages.Add(fullImagePath))
             {
@@ -192,7 +195,7 @@ public static class YoloImporter
             var labelPath = LabelPathForImage(fs, datasetRoot, fullImagePath);
             if (fs.File.Exists(labelPath))
             {
-                ReadLabelsForImage(fs, labelPath, item, knownClassIds);
+                ReadLabelsForImage(fs, labelPath, item, knownClassIds, validation);
             }
 
             project.Images.Add(item);
@@ -203,7 +206,8 @@ public static class YoloImporter
         IFileSystem fs,
         string labelPath,
         ImageItem item,
-        HashSet<int> knownClassIds)
+        HashSet<int> knownClassIds,
+        ValidationResult validation)
     {
         var labelFileName = fs.Path.GetFileName(labelPath);
         string[] lines;
@@ -213,7 +217,8 @@ public static class YoloImporter
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            throw Fail($"{labelFileName}: could not read label file ({ex.Message}).");
+            validation.AddWarning($"{labelFileName}: could not read label file ({ex.Message}); imported image without labels.");
+            return;
         }
 
         for (var i = 0; i < lines.Length; i++)
@@ -226,12 +231,14 @@ public static class YoloImporter
 
             if (!YoloFormat.TryParseLine(trimmed, out var classId, out var ann, out var errorReason))
             {
-                throw Fail($"{labelFileName}, line {i + 1}: {errorReason}.");
+                validation.AddWarning($"{labelFileName}, line {i + 1}: skipped ({errorReason}).");
+                continue;
             }
 
             if (!knownClassIds.Contains(classId))
             {
-                throw Fail($"{labelFileName}, line {i + 1}: unknown class id {classId}.");
+                validation.AddWarning($"{labelFileName}, line {i + 1}: skipped unknown class id {classId}.");
+                continue;
             }
 
             item.Annotations.Add(ann);
@@ -242,7 +249,8 @@ public static class YoloImporter
         IFileSystem fs,
         string datasetRoot,
         string splitName,
-        YamlNode spec)
+        YamlNode spec,
+        ValidationResult validation)
     {
         if (spec is YamlScalarNode scalar)
         {
@@ -254,7 +262,7 @@ public static class YoloImporter
 
             if (value.EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
             {
-                return ResolveImageListFile(fs, datasetRoot, splitName, value);
+                return ResolveImageListFile(fs, datasetRoot, splitName, value, validation);
             }
 
             var dir = fs.Path.IsPathRooted(value) ? value : fs.Path.Combine(datasetRoot, value);
@@ -263,16 +271,19 @@ public static class YoloImporter
                 throw Fail($"data.yaml '{splitName}': folder not found ({dir}).");
             }
 
-            var images = ImageFileScanner.FromFolder(dir).ToList();
-            foreach (var file in images)
+            var validImages = new List<string>();
+            foreach (var file in ImageFileScanner.FromFolder(dir))
             {
                 if (fs.FileInfo.New(file).Length == 0)
                 {
-                    throw Fail($"{fs.Path.GetFileName(file)}: image file is empty.");
+                    validation.AddWarning($"{fs.Path.GetFileName(file)}: skipped empty image file.");
+                    continue;
                 }
+
+                validImages.Add(file);
             }
 
-            return images;
+            return validImages;
         }
 
         if (spec is YamlSequenceNode list)
@@ -280,7 +291,7 @@ public static class YoloImporter
             var results = new List<string>();
             foreach (var child in list.Children)
             {
-                results.AddRange(ResolveImagePaths(fs, datasetRoot, splitName, child));
+                results.AddRange(ResolveImagePaths(fs, datasetRoot, splitName, child, validation));
             }
 
             return results;
@@ -293,7 +304,8 @@ public static class YoloImporter
         IFileSystem fs,
         string datasetRoot,
         string splitName,
-        string value)
+        string value,
+        ValidationResult validation)
     {
         var listFile = fs.Path.IsPathRooted(value) ? value : fs.Path.Combine(datasetRoot, value);
         if (!fs.File.Exists(listFile))
@@ -326,17 +338,20 @@ public static class YoloImporter
                 : fs.Path.GetFullPath(fs.Path.Combine(datasetRoot, trimmed));
             if (!ImageFileScanner.IsSupportedImagePath(path))
             {
-                throw Fail($"{listName}, line {i + 1}: unsupported image file '{trimmed}'.");
+                validation.AddWarning($"{listName}, line {i + 1}: skipped unsupported image file '{trimmed}'.");
+                continue;
             }
 
             if (!fs.File.Exists(path))
             {
-                throw Fail($"{listName}, line {i + 1}: image file not found '{trimmed}'.");
+                validation.AddWarning($"{listName}, line {i + 1}: skipped missing image file '{trimmed}'.");
+                continue;
             }
 
             if (fs.FileInfo.New(path).Length == 0)
             {
-                throw Fail($"{listName}, line {i + 1}: image file is empty '{trimmed}'.");
+                validation.AddWarning($"{listName}, line {i + 1}: skipped empty image file '{trimmed}'.");
+                continue;
             }
 
             paths.Add(path);
