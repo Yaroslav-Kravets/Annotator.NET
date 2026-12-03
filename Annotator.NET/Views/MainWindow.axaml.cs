@@ -169,6 +169,12 @@ public partial class MainWindow : Window
             return true;
         }
 
+        if (e.Key == Key.S && e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift))
+        {
+            TryExecuteAsync(vm.SaveProjectAsCommand);
+            return true;
+        }
+
         if (e.KeyModifiers != KeyModifiers.Control)
         {
             return false;

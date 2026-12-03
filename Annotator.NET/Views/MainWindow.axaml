@@ -17,6 +17,7 @@
         <MenuItem Header="Open folder..." Command="{Binding OpenFolderCommand}" />
         <Separator />
         <MenuItem Header="Save project..." Command="{Binding SaveProjectCommand}" InputGesture="Ctrl+S" />
+        <MenuItem Header="Save project as..." Command="{Binding SaveProjectAsCommand}" InputGesture="Ctrl+Shift+S" />
         <MenuItem Header="Load project..." Command="{Binding LoadProjectCommand}" />
         <Separator />
         <MenuItem Header="Export YOLO..." Command="{Binding ExportYoloCommand}" />

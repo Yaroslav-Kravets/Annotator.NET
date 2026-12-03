@@ -38,7 +38,7 @@ While a polygon is unfinished, the top menu and the whole toolbar are unavailabl
 
 ## Project files
 
-**Save project** / **Load project** — any name with extension **`.annotator.json`**. **Save project** is unavailable until something in the project has changed since the last successful save or load.
+**Save project** / **Save project as…** / **Load project** — any name with extension **`.annotator.json`**. **Save project** is unavailable until something in the project has changed since the last successful save or load; **Save project as…** (**Ctrl+Shift+S**) always prompts for a new file path, even when the project has no unsaved changes.
 
 On load, the app validates JSON, version, classes, and annotations. Invalid files are rejected with an error list; your current session is kept.
 
@@ -59,6 +59,7 @@ Warnings (e.g. missing image files on disk) may be shown but loading still succe
 - **Ctrl+Z** — Undo
 - **Ctrl+Y** / **Ctrl+Shift+Z** — Redo
 - **Ctrl+S** — Save project
+- **Ctrl+Shift+S** — Save project as…
 - **← / →** — Previous / next image (unavailable with fewer than two images)
 - **V / B / P** — Select / Box / Polygon
 - **Delete** — With the image list focused, remove the selected image from the project; otherwise delete the selected annotation on the canvas

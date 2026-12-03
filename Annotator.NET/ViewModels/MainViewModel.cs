@@ -146,6 +146,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         this.OpenFilesCommand.NotifyCanExecuteChanged();
         this.OpenFolderCommand.NotifyCanExecuteChanged();
         this.SaveProjectCommand.NotifyCanExecuteChanged();
+        this.SaveProjectAsCommand.NotifyCanExecuteChanged();
         this.ExportYoloCommand.NotifyCanExecuteChanged();
         this.SaveClassesCommand.NotifyCanExecuteChanged();
         this.LoadClassesCommand.NotifyCanExecuteChanged();
@@ -460,7 +461,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand(CanExecute = nameof(CanSaveProject))]
-    private Task SaveProjectAsync() => this.SaveProjectCoreAsync();
+    private Task SaveProjectAsync() => this.SaveProjectCoreAsync(forcePrompt: false);
+
+    [RelayCommand(CanExecute = nameof(CanLeaveImage))]
+    private Task SaveProjectAsAsync() => this.SaveProjectCoreAsync(forcePrompt: true);
 
     public async Task<bool> ConfirmDiscardOrSaveAsync(string actionTitle)
     {
@@ -481,7 +485,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         };
     }
 
-    private async Task<bool> SaveProjectCoreAsync()
+    private async Task<bool> SaveProjectCoreAsync(bool forcePrompt = false)
     {
         if (this.dialogs is null)
         {
@@ -492,7 +496,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         await this.RunFileOperationAsync("Could not save project", "Save project failed", async () =>
         {
             this.Project.Classes = this.Classes.ToList();
-            if (!string.IsNullOrWhiteSpace(this.ProjectFilePath))
+            if (!forcePrompt && !string.IsNullOrWhiteSpace(this.ProjectFilePath))
             {
                 ProjectStore.Save(this.Project, this.ProjectFilePath);
                 this.StatusText = $"Saved {this.ProjectFilePath}";

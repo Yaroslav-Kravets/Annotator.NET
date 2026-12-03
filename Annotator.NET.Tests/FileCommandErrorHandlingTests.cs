@@ -165,4 +165,63 @@ public class FileCommandErrorHandlingTests
         Assert.True(fs.File.Exists(fs.Path.Combine(exportRoot, "detect", "labels", "train", "present.txt")));
         Assert.Equal($"Exported YOLO dataset to {exportRoot} (skipped 2 missing)", vm.StatusText);
     }
+
+    [AvaloniaFact]
+    public async Task Save_project_as_prompts_even_when_clean_and_updates_project_path()
+    {
+        using var scope = new AppIoTestScope();
+        var fs = scope.FileSystem;
+        var initialPath = InMemoryFileSystem.PreparePath(fs, "initial.annotator.json");
+        var copyPath = InMemoryFileSystem.PreparePath(fs, "copy.annotator.json");
+        var promptCount = 0;
+        var currentSaveTarget = initialPath;
+
+        var ui = new StubUserInteractionService();
+        var vm = new MainViewModel();
+        vm.AttachServices(
+            new StubFileDialogService
+            {
+                SaveProjectPath = () =>
+                {
+                    promptCount++;
+                    return currentSaveTarget;
+                },
+            },
+            ui);
+        vm.AddClassCommand.Execute(null);
+        await vm.SaveProjectCommand.ExecuteAsync(null);
+        Assert.False(vm.IsDirty);
+        Assert.Equal(initialPath, vm.ProjectFilePath);
+        Assert.Equal(1, promptCount);
+
+        currentSaveTarget = copyPath;
+        Assert.True(vm.SaveProjectAsCommand.CanExecute(null));
+        await vm.SaveProjectAsCommand.ExecuteAsync(null);
+
+        Assert.Equal(2, promptCount);
+        Assert.True(fs.File.Exists(copyPath));
+        Assert.Equal(copyPath, vm.ProjectFilePath);
+        Assert.False(vm.IsDirty);
+        Assert.Equal($"Saved {copyPath}", vm.StatusText);
+    }
+
+    [AvaloniaFact]
+    public async Task Save_project_as_preserves_existing_path_and_dirty_state_when_cancelled()
+    {
+        using var scope = new AppIoTestScope();
+        var fs = scope.FileSystem;
+        var initialPath = InMemoryFileSystem.PreparePath(fs, "initial.annotator.json");
+        var ui = new StubUserInteractionService();
+        var vm = new MainViewModel();
+        vm.AttachServices(new StubFileDialogService { SaveProjectPath = () => null }, ui);
+        vm.ProjectFilePath = initialPath;
+        vm.AddClassCommand.Execute(null);
+        Assert.True(vm.IsDirty);
+
+        await vm.SaveProjectAsCommand.ExecuteAsync(null);
+
+        Assert.Equal(initialPath, vm.ProjectFilePath);
+        Assert.True(vm.IsDirty);
+        Assert.False(fs.File.Exists(initialPath));
+    }
 }

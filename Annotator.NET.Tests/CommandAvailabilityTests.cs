@@ -24,11 +24,16 @@ public class CommandAvailabilityTests
         var vm = new MainViewModel();
 
         Assert.False(vm.SaveProjectCommand.CanExecute(null));
+        Assert.True(vm.SaveProjectAsCommand.CanExecute(null));
         Assert.False(vm.ExportYoloCommand.CanExecute(null));
         Assert.False(vm.DeleteSelectedAnnotationCommand.CanExecute(null));
         Assert.False(vm.SaveClassesCommand.CanExecute(null));
         Assert.True(vm.LoadClassesCommand.CanExecute(null));
         Assert.False(vm.HasCurrentImage);
+
+        vm.AllowImageSwitch = () => false;
+        vm.RefreshImageSwitchLock();
+        Assert.False(vm.SaveProjectAsCommand.CanExecute(null));
     }
 
     [Fact]

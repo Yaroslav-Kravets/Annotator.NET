@@ -151,6 +151,48 @@ public class MainWindowShortcutTests
         window.Close();
     }
 
+    [AvaloniaFact]
+    public void Ctrl_Shift_S_triggers_SaveProjectAs_even_when_clean_and_respects_lock()
+    {
+        using var scope = new AppIoTestScope();
+        var saveAsPath = InMemoryFileSystem.PreparePath(scope.FileSystem, "copy.annotator.json");
+        var savePromptCalls = 0;
+        var vm = new MainViewModel();
+        var window = new MainWindow { DataContext = vm };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+
+        vm.AttachServices(
+            new StubFileDialogService
+            {
+                SaveProjectPath = () =>
+                {
+                    savePromptCalls++;
+                    return saveAsPath;
+                },
+            },
+            new StubUserInteractionService());
+
+        Assert.False(vm.IsDirty);
+        vm.AllowImageSwitch = () => false;
+        vm.RefreshImageSwitchLock();
+
+        window.KeyPressQwerty(PhysicalKey.S, RawInputModifiers.Control | RawInputModifiers.Shift);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(0, savePromptCalls);
+
+        vm.AllowImageSwitch = () => true;
+        vm.RefreshImageSwitchLock();
+
+        window.KeyPressQwerty(PhysicalKey.S, RawInputModifiers.Control | RawInputModifiers.Shift);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(1, savePromptCalls);
+        Assert.Equal(saveAsPath, vm.ProjectFilePath);
+        Assert.True(scope.FileSystem.File.Exists(saveAsPath));
+
+        window.Close();
+    }
+
     private static string WriteFakePng(MockFileSystem fs)
     {
         var path = InMemoryFileSystem.PreparePath(fs, "images", $"annotator-shortcut-{Guid.NewGuid():N}.png");
