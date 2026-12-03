@@ -23,9 +23,10 @@ public static class YoloExporter
         var detectRoot = fs.Path.Combine(rootFolder, "detect");
         var segmentRoot = fs.Path.Combine(rootFolder, "segment");
         var entries = BuildExportPlan(fs, project.Images, detectRoot, segmentRoot);
+        var classMap = BuildClassExportMap(project.Classes, entries);
 
-        ExportDataset(entries, project.Classes, detectRoot, detect: true);
-        ExportDataset(entries, project.Classes, segmentRoot, detect: false);
+        ExportDataset(entries, classMap, detectRoot, detect: true);
+        ExportDataset(entries, classMap, segmentRoot, detect: false);
     }
 
     private static List<ExportEntry> BuildExportPlan(
@@ -85,9 +86,45 @@ public static class YoloExporter
         }
     }
 
+    private static ClassExportMap BuildClassExportMap(
+        IReadOnlyList<LabelClass> classes,
+        IReadOnlyList<ExportEntry> entries)
+    {
+        var ordered = classes.OrderBy(c => c.Id).ToList();
+        var idMap = new Dictionary<int, int>(ordered.Count);
+        var names = new Dictionary<int, string>(ordered.Count);
+        for (var i = 0; i < ordered.Count; i++)
+        {
+            var cls = ordered[i];
+            if (!idMap.TryAdd(cls.Id, i))
+            {
+                var vr = new ValidationResult();
+                vr.AddError($"Duplicate class id {cls.Id}.");
+                throw new ProjectValidationException(vr);
+            }
+
+            names[i] = cls.Name;
+        }
+
+        foreach (var entry in entries)
+        {
+            foreach (var ann in entry.Image.Annotations)
+            {
+                if (!idMap.ContainsKey(ann.ClassId))
+                {
+                    var vr = new ValidationResult();
+                    vr.AddError($"{entry.Image.FileName}: annotation references unknown class id {ann.ClassId}.");
+                    throw new ProjectValidationException(vr);
+                }
+            }
+        }
+
+        return new ClassExportMap(idMap, names);
+    }
+
     private static void ExportDataset(
         IReadOnlyList<ExportEntry> entries,
-        IReadOnlyList<LabelClass> classes,
+        ClassExportMap classMap,
         string datasetRoot,
         bool detect)
     {
@@ -103,11 +140,11 @@ public static class YoloExporter
             CopyImage(entry.Image.AbsolutePath, destImage);
 
             var labelPath = fs.Path.Combine(labelDir, entry.LabelStem + ".txt");
-            var lines = BuildLabelLines(entry.Image, detect);
+            var lines = BuildLabelLines(entry.Image, classMap.ClassIdToExportIndex, detect);
             fs.File.WriteAllLines(labelPath, lines);
         }
 
-        WriteDataYaml(datasetRoot, classes);
+        WriteDataYaml(datasetRoot, classMap.ExportNames);
     }
 
     private static void RecreateDirectory(IFileSystem fs, string path)
@@ -120,33 +157,37 @@ public static class YoloExporter
         fs.Directory.CreateDirectory(path);
     }
 
-    private static List<string> BuildLabelLines(ImageItem image, bool detect)
+    private static List<string> BuildLabelLines(
+        ImageItem image,
+        IReadOnlyDictionary<int, int> classIdToExportIndex,
+        bool detect)
     {
         var lines = new List<string>();
         foreach (var ann in image.Annotations)
         {
+            var exportClassId = classIdToExportIndex[ann.ClassId];
             if (detect)
             {
                 if (ann.Kind == AnnotationKind.Box && ann.Box is not null)
                 {
-                    lines.Add(YoloFormat.FormatDetectLine(ann.ClassId, ann.Box));
+                    lines.Add(YoloFormat.FormatDetectLine(exportClassId, ann.Box));
                 }
                 else if (ann.Kind == AnnotationKind.Polygon && ann.PolygonPoints.Count >= 6)
                 {
                     var box = YoloFormat.PolygonToBoundingBox(ann.PolygonPoints);
-                    lines.Add(YoloFormat.FormatDetectLine(ann.ClassId, box));
+                    lines.Add(YoloFormat.FormatDetectLine(exportClassId, box));
                 }
             }
             else
             {
                 if (ann.Kind == AnnotationKind.Polygon && ann.PolygonPoints.Count >= 6)
                 {
-                    lines.Add(YoloFormat.FormatSegmentLine(ann.ClassId, ann.PolygonPoints));
+                    lines.Add(YoloFormat.FormatSegmentLine(exportClassId, ann.PolygonPoints));
                 }
                 else if (ann.Kind == AnnotationKind.Box && ann.Box is not null)
                 {
                     var points = YoloFormat.BoxToPolygon(ann.Box);
-                    lines.Add(YoloFormat.FormatSegmentLine(ann.ClassId, points));
+                    lines.Add(YoloFormat.FormatSegmentLine(exportClassId, points));
                 }
             }
         }
@@ -154,10 +195,9 @@ public static class YoloExporter
         return lines;
     }
 
-    private static void WriteDataYaml(string datasetRoot, IReadOnlyList<LabelClass> classes)
+    private static void WriteDataYaml(string datasetRoot, Dictionary<int, string> names)
     {
         var fs = AppIo.FileSystem;
-        var names = classes.OrderBy(c => c.Id).ToDictionary(c => c.Id, c => c.Name);
         var dict = new Dictionary<string, object?>
         {
             ["path"] = ".",
@@ -179,4 +219,8 @@ public static class YoloExporter
     }
 
     private sealed record ExportEntry(ImageItem Image, string DestImageFileName, string LabelStem);
+
+    private sealed record ClassExportMap(
+        IReadOnlyDictionary<int, int> ClassIdToExportIndex,
+        Dictionary<int, string> ExportNames);
 }

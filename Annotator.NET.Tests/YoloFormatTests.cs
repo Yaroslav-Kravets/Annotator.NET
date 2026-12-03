@@ -258,4 +258,156 @@ public class YoloFormatTests
         Assert.Empty(fs.Directory.GetFiles(fs.Path.Combine(exportRoot, "segment", "images", "train")));
         Assert.Empty(fs.Directory.GetFiles(fs.Path.Combine(exportRoot, "segment", "labels", "train")));
     }
+
+    [Fact]
+    public void Export_remaps_non_contiguous_class_ids_to_zero_based_indices_without_mutating_project()
+    {
+        using var scope = new AppIoTestScope();
+        var fs = scope.FileSystem;
+        var imagePath = InMemoryFileSystem.PreparePath(fs, "imgs", "sparse.png");
+        fs.File.WriteAllBytes(imagePath, TinyPng);
+        var exportRoot = InMemoryFileSystem.PreparePath(fs, "out");
+
+        var project = new AnnotationProject
+        {
+            Classes =
+            {
+                new LabelClass { Id = 2, Name = "bird" },
+                new LabelClass { Id = 0, Name = "cat" },
+            },
+            Images =
+            {
+                new ImageItem
+                {
+                    AbsolutePath = imagePath,
+                    Annotations =
+                    {
+                        new Annotation
+                        {
+                            ClassId = 0,
+                            Kind = AnnotationKind.Box,
+                            Box = new NormalizedBox { X = 0.1, Y = 0.2, Width = 0.3, Height = 0.4 },
+                        },
+                        new Annotation
+                        {
+                            ClassId = 2,
+                            Kind = AnnotationKind.Polygon,
+                            PolygonPoints = new List<double> { 0.1, 0.1, 0.5, 0.1, 0.3, 0.6 },
+                        },
+                    },
+                },
+            },
+        };
+
+        YoloExporter.Export(project, exportRoot);
+
+        var detectYaml = fs.File.ReadAllText(fs.Path.Combine(exportRoot, "detect", "data.yaml"));
+        var segmentYaml = fs.File.ReadAllText(fs.Path.Combine(exportRoot, "segment", "data.yaml"));
+        Assert.Contains("0: cat", detectYaml, StringComparison.Ordinal);
+        Assert.Contains("1: bird", detectYaml, StringComparison.Ordinal);
+        Assert.DoesNotContain("2:", detectYaml, StringComparison.Ordinal);
+        Assert.Contains("0: cat", segmentYaml, StringComparison.Ordinal);
+        Assert.Contains("1: bird", segmentYaml, StringComparison.Ordinal);
+        Assert.DoesNotContain("2:", segmentYaml, StringComparison.Ordinal);
+
+        var detectLines = fs.File.ReadAllLines(fs.Path.Combine(exportRoot, "detect", "labels", "train", "sparse.txt"));
+        var segmentLines = fs.File.ReadAllLines(fs.Path.Combine(exportRoot, "segment", "labels", "train", "sparse.txt"));
+        Assert.Equal(2, detectLines.Length);
+        Assert.StartsWith("0 ", detectLines[0], StringComparison.Ordinal);
+        Assert.StartsWith("1 ", detectLines[1], StringComparison.Ordinal);
+        Assert.Equal(2, segmentLines.Length);
+        Assert.StartsWith("0 ", segmentLines[0], StringComparison.Ordinal);
+        Assert.StartsWith("1 ", segmentLines[1], StringComparison.Ordinal);
+
+        var reimportedDetect = YoloImporter.ImportFromDataYaml(fs.Path.Combine(exportRoot, "detect", "data.yaml"));
+        Assert.Equal(new[] { (0, "cat"), (1, "bird") }, reimportedDetect.Classes.Select(c => (c.Id, c.Name)).ToArray());
+        Assert.Equal(new[] { 0, 1 }, reimportedDetect.Images[0].Annotations.Select(a => a.ClassId).ToArray());
+
+        var reimportedSegment = YoloImporter.ImportFromDataYaml(fs.Path.Combine(exportRoot, "segment", "data.yaml"));
+        Assert.Equal(new[] { (0, "cat"), (1, "bird") }, reimportedSegment.Classes.Select(c => (c.Id, c.Name)).ToArray());
+        Assert.Equal(new[] { 0, 1 }, reimportedSegment.Images[0].Annotations.Select(a => a.ClassId).ToArray());
+
+        Assert.Equal(new[] { 2, 0 }, project.Classes.Select(c => c.Id).ToArray());
+        Assert.Equal(new[] { 0, 2 }, project.Images[0].Annotations.Select(a => a.ClassId).ToArray());
+    }
+
+    [Fact]
+    public void Export_remaps_non_zero_starting_class_ids()
+    {
+        using var scope = new AppIoTestScope();
+        var fs = scope.FileSystem;
+        var imagePath = InMemoryFileSystem.PreparePath(fs, "imgs", "offset.png");
+        fs.File.WriteAllBytes(imagePath, TinyPng);
+        var exportRoot = InMemoryFileSystem.PreparePath(fs, "out");
+
+        var project = new AnnotationProject
+        {
+            Classes =
+            {
+                new LabelClass { Id = 3, Name = "alpha" },
+                new LabelClass { Id = 7, Name = "beta" },
+            },
+            Images =
+            {
+                new ImageItem
+                {
+                    AbsolutePath = imagePath,
+                    Annotations =
+                    {
+                        new Annotation
+                        {
+                            ClassId = 7,
+                            Kind = AnnotationKind.Box,
+                            Box = new NormalizedBox { X = 0.2, Y = 0.2, Width = 0.3, Height = 0.3 },
+                        },
+                    },
+                },
+            },
+        };
+
+        YoloExporter.Export(project, exportRoot);
+
+        var yaml = fs.File.ReadAllText(fs.Path.Combine(exportRoot, "detect", "data.yaml"));
+        Assert.Contains("0: alpha", yaml, StringComparison.Ordinal);
+        Assert.Contains("1: beta", yaml, StringComparison.Ordinal);
+        var label = fs.File.ReadAllText(fs.Path.Combine(exportRoot, "detect", "labels", "train", "offset.txt")).Trim();
+        Assert.StartsWith("1 ", label, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Export_fails_before_modifying_output_when_annotation_has_unknown_class_id()
+    {
+        using var scope = new AppIoTestScope();
+        var fs = scope.FileSystem;
+        var imagePath = InMemoryFileSystem.PreparePath(fs, "imgs", "sample.png");
+        fs.File.WriteAllBytes(imagePath, TinyPng);
+        var exportRoot = InMemoryFileSystem.PreparePath(fs, "out");
+        var existingFile = InMemoryFileSystem.PreparePath(fs, "out", "detect", "images", "train", "existing.png");
+        fs.File.WriteAllBytes(existingFile, TinyPng);
+
+        var project = new AnnotationProject
+        {
+            Classes = { new LabelClass { Id = 0, Name = "cat" } },
+            Images =
+            {
+                new ImageItem
+                {
+                    AbsolutePath = imagePath,
+                    Annotations =
+                    {
+                        new Annotation
+                        {
+                            ClassId = 99,
+                            Kind = AnnotationKind.Box,
+                            Box = new NormalizedBox { X = 0.1, Y = 0.1, Width = 0.2, Height = 0.2 },
+                        },
+                    },
+                },
+            },
+        };
+
+        var ex = Assert.Throws<ProjectValidationException>(() => YoloExporter.Export(project, exportRoot));
+        Assert.Contains("99", ex.Message, StringComparison.Ordinal);
+        Assert.True(fs.File.Exists(existingFile));
+    }
 }
