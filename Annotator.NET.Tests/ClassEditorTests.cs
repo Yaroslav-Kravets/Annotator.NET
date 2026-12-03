@@ -168,7 +168,7 @@ public class ClassEditorTests
         var vm = new MainViewModel();
         vm.AttachServices(
             new StubFileDialogService { LoadClassesPath = path },
-            new StubUserInteractionService { ConfirmResult = false });
+            new StubUserInteractionService { ClassImportResult = ClassImportChoice.Merge });
         vm.AddClassCommand.Execute(null);
         var originalInstance = vm.Classes[0];
         var collectionChangedCount = 0;
@@ -204,7 +204,7 @@ public class ClassEditorTests
         var vm = new MainViewModel();
         vm.AttachServices(
             new StubFileDialogService { LoadClassesPath = path },
-            new StubUserInteractionService { ConfirmResult = true });
+            new StubUserInteractionService { ClassImportResult = ClassImportChoice.Replace });
         vm.AddClassCommand.Execute(null);
 
         await vm.LoadClassesCommand.ExecuteAsync(null);
@@ -214,6 +214,36 @@ public class ClassEditorTests
         Assert.Equal("flower", vm.Classes[0].Name);
         Assert.Equal(5, vm.SelectedClassId);
         Assert.Same(vm.Classes[0], vm.SelectedClassItem);
+    }
+
+    [AvaloniaFact]
+    public async Task Import_classes_cancel_preserves_existing_classes_path_and_history()
+    {
+        using var scope = new AppIoTestScope();
+        var path = InMemoryFileSystem.PreparePath(scope.FileSystem, "cancel.annotator-classes.json");
+        ClassStore.Save(
+            [
+                new LabelClass { Id = 0, Name = "overwritten", ColorArgb = "#FF010203" },
+                new LabelClass { Id = 2, Name = "added", ColorArgb = "#FFABCDEF" },
+            ],
+            path);
+
+        var ui = new StubUserInteractionService { ClassImportResult = ClassImportChoice.Cancel };
+        var vm = new MainViewModel();
+        vm.AttachServices(new StubFileDialogService { LoadClassesPath = path }, ui);
+        vm.AddClassCommand.Execute(null);
+        var originalClass = vm.Classes[0];
+        var previousStatus = vm.StatusText;
+
+        await vm.LoadClassesCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, ui.ConfirmClassImportCallCount);
+        Assert.Single(vm.Classes);
+        Assert.Same(originalClass, vm.Classes[0]);
+        Assert.Equal("class0", vm.Classes[0].Name);
+        Assert.Null(vm.ClassesFilePath);
+        Assert.True(vm.ClassesDirty);
+        Assert.Equal(previousStatus, vm.StatusText);
     }
 
     private static ClassEditorViewModel Create(params LabelClass[] classes)

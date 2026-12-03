@@ -20,4 +20,6 @@ public interface IUserInteractionService
         string cancelLabel);
 
     Task<UnsavedChangesChoice> ConfirmUnsavedChangesAsync(string title, string message);
+
+    Task<ClassImportChoice> ConfirmClassImportAsync(string title, string message);
 }

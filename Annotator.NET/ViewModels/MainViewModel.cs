@@ -609,10 +609,15 @@ public partial class MainViewModel : ObservableObject, IDisposable
         await this.RunFileOperationAsync("Could not import classes", "Import classes failed", async () =>
         {
             var (file, validation) = ClassStore.Load(path);
-            var replace = await this.ui.ConfirmAsync(
+            var choice = await this.ui.ConfirmClassImportAsync(
                 "Import classes",
-                "Replace all existing classes? (Yes = replace, No = merge by id)");
-            if (replace)
+                "How would you like to apply the imported classes? Replace removes existing classes; Merge updates matching IDs and adds new ones.");
+            if (choice == ClassImportChoice.Cancel)
+            {
+                return;
+            }
+
+            if (choice == ClassImportChoice.Replace)
             {
                 this.Edit(() => this.ReplaceClasses(file.Classes));
             }

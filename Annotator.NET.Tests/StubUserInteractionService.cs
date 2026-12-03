@@ -14,11 +14,15 @@ internal sealed class StubUserInteractionService : IUserInteractionService
 
     public UnsavedChangesChoice UnsavedChangesResult { get; set; } = UnsavedChangesChoice.Discard;
 
+    public ClassImportChoice ClassImportResult { get; set; } = ClassImportChoice.Replace;
+
     public int ShowValidationCallCount { get; private set; }
 
     public int ConfirmWithListCallCount { get; private set; }
 
     public int ConfirmUnsavedChangesCallCount { get; private set; }
+
+    public int ConfirmClassImportCallCount { get; private set; }
 
     public string? LastTitle { get; private set; }
 
@@ -67,5 +71,11 @@ internal sealed class StubUserInteractionService : IUserInteractionService
         this.ConfirmUnsavedChangesCallCount++;
         this.LastUnsavedChangesTitle = title;
         return Task.FromResult(this.UnsavedChangesResult);
+    }
+
+    public Task<ClassImportChoice> ConfirmClassImportAsync(string title, string message)
+    {
+        this.ConfirmClassImportCallCount++;
+        return Task.FromResult(this.ClassImportResult);
     }
 }

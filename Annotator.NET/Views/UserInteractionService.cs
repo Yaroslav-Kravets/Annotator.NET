@@ -66,12 +66,43 @@ public sealed class UserInteractionService : IUserInteractionService
     {
         ArgumentNullException.ThrowIfNull(title);
         ArgumentNullException.ThrowIfNull(message);
-        return this.ShowUnsavedChangesAsync(title, message);
+        return this.ShowThreeWayAsync(
+            title,
+            message,
+            firstLabel: "Save",
+            firstValue: UnsavedChangesChoice.Save,
+            secondLabel: "Discard",
+            secondValue: UnsavedChangesChoice.Discard,
+            cancelLabel: "Cancel",
+            cancelValue: UnsavedChangesChoice.Cancel);
     }
 
-    private async Task<UnsavedChangesChoice> ShowUnsavedChangesAsync(string title, string message)
+    public Task<ClassImportChoice> ConfirmClassImportAsync(string title, string message)
     {
-        var tcs = new TaskCompletionSource<UnsavedChangesChoice>();
+        ArgumentNullException.ThrowIfNull(title);
+        ArgumentNullException.ThrowIfNull(message);
+        return this.ShowThreeWayAsync(
+            title,
+            message,
+            firstLabel: "Replace",
+            firstValue: ClassImportChoice.Replace,
+            secondLabel: "Merge",
+            secondValue: ClassImportChoice.Merge,
+            cancelLabel: "Cancel",
+            cancelValue: ClassImportChoice.Cancel);
+    }
+
+    private async Task<T> ShowThreeWayAsync<T>(
+        string title,
+        string message,
+        string firstLabel,
+        T firstValue,
+        string secondLabel,
+        T secondValue,
+        string cancelLabel,
+        T cancelValue)
+    {
+        var tcs = new TaskCompletionSource<T>();
         var w = CreateDialogWindow(title, DialogWidth);
         var stack = CreateMessageStack(message, MessageMaxWidth, scroll: false, scrollMaxHeight: 0);
         var buttons = new StackPanel
@@ -80,27 +111,27 @@ public sealed class UserInteractionService : IUserInteractionService
             Spacing = 8,
             HorizontalAlignment = HorizontalAlignment.Right,
         };
-        var save = new Button { Content = "Save" };
-        var discard = new Button { Content = "Discard" };
-        var cancel = new Button { Content = "Cancel", IsCancel = true };
-        save.Click += (_, _) =>
+        var first = new Button { Content = firstLabel };
+        var second = new Button { Content = secondLabel };
+        var cancel = new Button { Content = cancelLabel, IsCancel = true };
+        first.Click += (_, _) =>
         {
-            tcs.TrySetResult(UnsavedChangesChoice.Save);
+            tcs.TrySetResult(firstValue);
             w.Close();
         };
-        discard.Click += (_, _) =>
+        second.Click += (_, _) =>
         {
-            tcs.TrySetResult(UnsavedChangesChoice.Discard);
+            tcs.TrySetResult(secondValue);
             w.Close();
         };
         cancel.Click += (_, _) =>
         {
-            tcs.TrySetResult(UnsavedChangesChoice.Cancel);
+            tcs.TrySetResult(cancelValue);
             w.Close();
         };
-        w.Closed += (_, _) => tcs.TrySetResult(UnsavedChangesChoice.Cancel);
-        buttons.Children.Add(save);
-        buttons.Children.Add(discard);
+        w.Closed += (_, _) => tcs.TrySetResult(cancelValue);
+        buttons.Children.Add(first);
+        buttons.Children.Add(second);
         buttons.Children.Add(cancel);
         stack.Children.Add(buttons);
         w.Content = stack;
