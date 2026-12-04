@@ -460,6 +460,130 @@ public class AnnotationCanvasLifecycleTests
         window.Close();
     }
 
+    [AvaloniaFact]
+    public void Select_tool_ignores_invisible_handles_of_unselected_box_and_resizes_only_when_selected()
+    {
+        using var bitmap = DecodeTinyBitmap();
+        var box = new NormalizedBox { X = 0.2, Y = 0.2, Width = 0.3, Height = 0.3 };
+        var ann = new Annotation { Kind = AnnotationKind.Box, Box = box };
+        var canvas = new AnnotationCanvas
+        {
+            Width = 200,
+            Height = 200,
+            Image = bitmap,
+            Tool = EditorTool.Select,
+            Annotations = new ObservableCollection<Annotation> { ann },
+        };
+        var window = new Window { Width = 200, Height = 200, Content = canvas };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+
+        // Click just outside the unselected box's top-left corner (40, 40), within HandleHitRadius (8px).
+        window.MouseDown(new Point(36, 36), MouseButton.Left);
+        window.MouseMove(new Point(20, 20));
+        window.MouseUp(new Point(20, 20), MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Null(canvas.SelectedAnnotation);
+        Assert.Equal(0.2, box.X, 6);
+        Assert.Equal(0.2, box.Y, 6);
+        Assert.Equal(0.3, box.Width, 6);
+        Assert.Equal(0.3, box.Height, 6);
+
+        // Click inside the unselected box within HandleHitRadius of its top-left corner (40, 40) and drag:
+        // should select and move the box rather than resizing it.
+        window.MouseDown(new Point(42, 42), MouseButton.Left);
+        window.MouseMove(new Point(62, 62));
+        window.MouseUp(new Point(62, 62), MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Same(ann, canvas.SelectedAnnotation);
+        Assert.Equal(0.3, box.X, 6);
+        Assert.Equal(0.3, box.Y, 6);
+        Assert.Equal(0.3, box.Width, 6);
+        Assert.Equal(0.3, box.Height, 6);
+
+        // Now that the box is selected, dragging its bottom-right corner handle (120, 120) resizes it.
+        window.MouseDown(new Point(120, 120), MouseButton.Left);
+        window.MouseMove(new Point(140, 140));
+        window.MouseUp(new Point(140, 140), MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal(0.3, box.X, 6);
+        Assert.Equal(0.3, box.Y, 6);
+        Assert.Equal(0.4, box.Width, 6);
+        Assert.Equal(0.4, box.Height, 6);
+
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void Select_tool_ignores_invisible_handles_of_unselected_polygon_and_prefers_selected_handle()
+    {
+        using var bitmap = DecodeTinyBitmap();
+        var selectedBox = new NormalizedBox { X = 0.2, Y = 0.2, Width = 0.3, Height = 0.3 };
+        var selectedAnn = new Annotation { Kind = AnnotationKind.Box, Box = selectedBox };
+        var polygon = new Annotation
+        {
+            Kind = AnnotationKind.Polygon,
+            PolygonPoints = new List<double> { 0.5, 0.5, 0.7, 0.5, 0.6, 0.7 },
+        };
+        var canvas = new AnnotationCanvas
+        {
+            Width = 200,
+            Height = 200,
+            Image = bitmap,
+            Tool = EditorTool.Select,
+            Annotations = new ObservableCollection<Annotation> { selectedAnn, polygon },
+            SelectedAnnotation = selectedAnn,
+        };
+        var window = new Window { Width = 200, Height = 200, Content = canvas };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+
+        // Selected box bottom-right corner and unselected polygon first vertex both sit at (100, 100).
+        // Dragging there must resize the selected box, not warp the unselected polygon later in the list.
+        window.MouseDown(new Point(100, 100), MouseButton.Left);
+        window.MouseMove(new Point(110, 110));
+        window.MouseUp(new Point(110, 110), MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Same(selectedAnn, canvas.SelectedAnnotation);
+        Assert.Equal(0.35, selectedBox.Width, 6);
+        Assert.Equal(0.35, selectedBox.Height, 6);
+        Assert.Equal(0.5, polygon.PolygonPoints[0], 6);
+        Assert.Equal(0.5, polygon.PolygonPoints[1], 6);
+
+        // Clicking an unselected polygon vertex at (140, 100) and dragging moves the whole polygon rigidly.
+        window.MouseDown(new Point(140, 100), MouseButton.Left);
+        window.MouseMove(new Point(160, 120));
+        window.MouseUp(new Point(160, 120), MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Same(polygon, canvas.SelectedAnnotation);
+        Assert.Equal(0.6, polygon.PolygonPoints[0], 6);
+        Assert.Equal(0.6, polygon.PolygonPoints[1], 6);
+        Assert.Equal(0.8, polygon.PolygonPoints[2], 6);
+        Assert.Equal(0.6, polygon.PolygonPoints[3], 6);
+        Assert.Equal(0.7, polygon.PolygonPoints[4], 6);
+        Assert.Equal(0.8, polygon.PolygonPoints[5], 6);
+
+        // Now that the polygon is selected, dragging its vertex at (160, 120) edits only that vertex.
+        window.MouseDown(new Point(160, 120), MouseButton.Left);
+        window.MouseMove(new Point(180, 120));
+        window.MouseUp(new Point(180, 120), MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal(0.6, polygon.PolygonPoints[0], 6);
+        Assert.Equal(0.6, polygon.PolygonPoints[1], 6);
+        Assert.Equal(0.9, polygon.PolygonPoints[2], 6);
+        Assert.Equal(0.6, polygon.PolygonPoints[3], 6);
+        Assert.Equal(0.7, polygon.PolygonPoints[4], 6);
+        Assert.Equal(0.8, polygon.PolygonPoints[5], 6);
+
+        window.Close();
+    }
+
     private static Bitmap DecodeTinyBitmap()
     {
         using var ms = new MemoryStream(TinyPng);

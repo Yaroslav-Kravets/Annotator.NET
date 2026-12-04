@@ -336,10 +336,8 @@ public class AnnotationCanvas : Control
             this.moveStartPolygon = null;
             this.moveStartBox = null;
 
-            if (this.TryHitHandleOnAnnotations(p, out var handleAnn, out var handleIndex) && handleAnn is not null)
+            if (this.TryHitSelectedHandle(p, out var handleAnn, out var handleIndex) && handleAnn is not null)
             {
-                this.SelectedAnnotation = handleAnn;
-                this.SelectionChanged?.Invoke(this, handleAnn);
                 this.editTarget = handleAnn;
                 this.editHandleIndex = handleIndex;
                 if (handleAnn.Kind == AnnotationKind.Box && handleAnn.Box is not null)
@@ -942,24 +940,20 @@ public class AnnotationCanvas : Control
         this.ShowChangeClassMenu(ann);
     }
 
-    private bool TryHitHandleOnAnnotations(Point p, out Annotation? ann, out int handleIndex)
+    private bool TryHitSelectedHandle(Point p, out Annotation? ann, out int handleIndex)
     {
         ann = null;
         handleIndex = -1;
-        if (this.Annotations is null)
+        if (this.Annotations is null || this.SelectedAnnotation is not { } selected || !this.Annotations.Contains(selected))
         {
             return false;
         }
 
-        for (var i = this.Annotations.Count - 1; i >= 0; i--)
+        if (this.TryHitHandle(p, selected, out var idx))
         {
-            var candidate = this.Annotations[i];
-            if (this.TryHitHandle(p, candidate, out var idx))
-            {
-                ann = candidate;
-                handleIndex = idx;
-                return true;
-            }
+            ann = selected;
+            handleIndex = idx;
+            return true;
         }
 
         return false;
