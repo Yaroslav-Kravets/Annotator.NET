@@ -243,6 +243,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
     partial void OnHasCurrentImageChanged(bool value) =>
         this.OnPropertyChanged(nameof(this.CanUseDrawingTool));
 
+    partial void OnProjectFilePathChanged(string? value) =>
+        this.history.SetCurrentProjectFilePath(value);
+
     partial void OnIsDirtyChanged(bool value) =>
         this.SaveProjectCommand.NotifyCanExecuteChanged();
 
@@ -769,6 +772,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             var (loaded, validation) = loadedResult;
             this.ApplyProject(loaded, markProjectDirty: false);
             this.ProjectFilePath = path;
+            this.history.SetCurrentProjectFilePath(path);
             var msg = validation.Warnings.Count > 0
                 ? $"Loaded with {validation.Warnings.Count} warning(s)."
                 : $"Loaded {path}";
@@ -983,8 +987,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
             var pathBefore = this.ProjectFilePath;
             if (this.Edit(() => this.CopyProject(imported)))
             {
-                this.ProjectFilePath = null;
                 this.history.TagImportReplacingProjectFile(pathBefore);
+                this.ProjectFilePath = null;
             }
 
             this.StatusText = validation.Warnings.Count > 0

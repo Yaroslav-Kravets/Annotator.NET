@@ -13,7 +13,9 @@ public sealed class ProjectHistory
     private const int MaxSteps = 100;
 
     private readonly List<HistoryStep> steps = new();
+    private readonly Dictionary<long, string?> epochFilePaths = new();
     private long nextStepId = 1;
+    private long nextFileEpoch = 1;
     private int index;
     private long cleanStepId;
     private long classesCleanStepId;
@@ -23,7 +25,9 @@ public sealed class ProjectHistory
     {
         ArgumentNullException.ThrowIfNull(project);
         var id = this.nextStepId++;
-        this.steps.Add(new HistoryStep(id, ProjectSnapshot.Capture(project), false, null));
+        var epoch = this.nextFileEpoch++;
+        this.steps.Add(new HistoryStep(id, ProjectSnapshot.Capture(project), epoch));
+        this.epochFilePaths[epoch] = null;
         this.cleanStepId = id;
         this.classesCleanStepId = id;
     }
@@ -170,8 +174,9 @@ public sealed class ProjectHistory
             return null;
         }
 
+        var previousEpoch = this.steps[this.index].FileEpoch;
         this.index--;
-        return this.RestoreCurrentSnapshot();
+        return this.RestoreCurrentSnapshot(previousEpoch);
     }
 
     internal (ProjectSnapshot Snapshot, bool RestoresProjectFilePath, string? ProjectFilePath)? TryRedoSnapshot()
@@ -181,51 +186,62 @@ public sealed class ProjectHistory
             return null;
         }
 
+        var previousEpoch = this.steps[this.index].FileEpoch;
         this.index++;
-        return this.RestoreCurrentSnapshot();
+        return this.RestoreCurrentSnapshot(previousEpoch);
     }
 
     public void MarkProjectClean() => this.cleanStepId = this.steps[this.index].Id;
 
     public void MarkClassesClean() => this.classesCleanStepId = this.steps[this.index].Id;
 
+    public void SetCurrentProjectFilePath(string? projectFilePath)
+    {
+        this.epochFilePaths[this.steps[this.index].FileEpoch] = projectFilePath;
+    }
+
     public void TagImportReplacingProjectFile(string? pathBefore)
     {
-        if (this.index <= 0)
+        if (this.index <= 0 || this.index != this.steps.Count - 1)
         {
             return;
         }
 
         var previous = this.steps[this.index - 1];
-        this.steps[this.index - 1] = previous with
-        {
-            RestoresProjectFilePath = true,
-            ProjectFilePath = pathBefore,
-        };
+        this.epochFilePaths[previous.FileEpoch] = pathBefore;
+
         var current = this.steps[this.index];
-        this.steps[this.index] = current with
-        {
-            RestoresProjectFilePath = true,
-            ProjectFilePath = null,
-        };
+        var newEpoch = this.nextFileEpoch++;
+        this.steps[this.index] = current with { FileEpoch = newEpoch };
+        this.epochFilePaths[newEpoch] = null;
+        this.PruneUnusedEpochs();
     }
 
     public void Reset(AnnotationProject project, bool projectClean, bool classesClean)
     {
         ArgumentNullException.ThrowIfNull(project);
         var id = this.nextStepId++;
+        var epoch = this.nextFileEpoch++;
         this.steps.Clear();
-        this.steps.Add(new HistoryStep(id, ProjectSnapshot.Capture(project), false, null));
+        this.epochFilePaths.Clear();
+        this.steps.Add(new HistoryStep(id, ProjectSnapshot.Capture(project), epoch));
+        this.epochFilePaths[epoch] = null;
         this.index = 0;
         this.depth = 0;
         this.cleanStepId = projectClean ? id : 0;
         this.classesCleanStepId = classesClean ? id : 0;
     }
 
-    private (ProjectSnapshot Snapshot, bool RestoresProjectFilePath, string? ProjectFilePath) RestoreCurrentSnapshot()
+    private (ProjectSnapshot Snapshot, bool RestoresProjectFilePath, string? ProjectFilePath) RestoreCurrentSnapshot(long previousEpoch)
     {
         var step = this.steps[this.index];
-        return (step.Snapshot, step.RestoresProjectFilePath, step.ProjectFilePath);
+        if (step.FileEpoch == previousEpoch)
+        {
+            return (step.Snapshot, false, null);
+        }
+
+        this.epochFilePaths.TryGetValue(step.FileEpoch, out var projectFilePath);
+        return (step.Snapshot, true, projectFilePath);
     }
 
     private bool AppendIfChanged(AnnotationProject current)
@@ -238,7 +254,7 @@ public sealed class ProjectHistory
         }
 
         this.TruncateRedo();
-        this.steps.Add(step with { Id = this.nextStepId++, Snapshot = after });
+        this.steps.Add(new HistoryStep(this.nextStepId++, after, step.FileEpoch));
         this.index++;
         this.Trim();
         return true;
@@ -249,7 +265,7 @@ public sealed class ProjectHistory
         var current = this.steps[this.index];
         this.TruncateRedo();
         this.steps[this.index] = current with { Snapshot = beforeSnapshot };
-        this.steps.Add(current with { Id = this.nextStepId++, Snapshot = afterSnapshot });
+        this.steps.Add(new HistoryStep(this.nextStepId++, afterSnapshot, current.FileEpoch));
         this.index++;
         this.Trim();
     }
@@ -259,22 +275,52 @@ public sealed class ProjectHistory
         if (this.index < this.steps.Count - 1)
         {
             this.steps.RemoveRange(this.index + 1, this.steps.Count - this.index - 1);
+            this.PruneUnusedEpochs();
         }
     }
 
     private void Trim()
     {
+        var removed = false;
         while (this.steps.Count > MaxSteps)
         {
             this.steps.RemoveAt(0);
             this.index--;
+            removed = true;
         }
 
         if (this.index < 0)
         {
             this.index = 0;
         }
+
+        if (removed)
+        {
+            this.PruneUnusedEpochs();
+        }
     }
 
-    private sealed record HistoryStep(long Id, ProjectSnapshot Snapshot, bool RestoresProjectFilePath, string? ProjectFilePath);
+    private void PruneUnusedEpochs()
+    {
+        if (this.epochFilePaths.Count <= 1)
+        {
+            return;
+        }
+
+        var active = new HashSet<long>();
+        foreach (var step in this.steps)
+        {
+            active.Add(step.FileEpoch);
+        }
+
+        foreach (var epoch in this.epochFilePaths.Keys.ToList())
+        {
+            if (!active.Contains(epoch))
+            {
+                this.epochFilePaths.Remove(epoch);
+            }
+        }
+    }
+
+    private sealed record HistoryStep(long Id, ProjectSnapshot Snapshot, long FileEpoch);
 }

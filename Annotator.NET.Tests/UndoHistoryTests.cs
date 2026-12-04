@@ -329,6 +329,259 @@ public class UndoHistoryTests
     }
 
     [AvaloniaFact]
+    public async Task Undo_back_to_saved_post_import_step_preserves_project_file_path_and_clean_state()
+    {
+        using var scope = new AppIoTestScope();
+        var imagePath = WriteFakePng(scope.FileSystem);
+        var dataset = WriteTinyDataset(scope.FileSystem);
+        var oldPath = InMemoryFileSystem.PreparePath(scope.FileSystem, "projects", $"old-{Guid.NewGuid():N}.annotator.json");
+        var fooPath = InMemoryFileSystem.PreparePath(scope.FileSystem, "projects", $"foo-{Guid.NewGuid():N}.annotator.json");
+        var savePromptCount = 0;
+        var dialogs = new StubFileDialogService
+        {
+            DataYamlPath = dataset,
+            SaveProjectPath = () =>
+            {
+                savePromptCount++;
+                return fooPath;
+            },
+        };
+
+        using var vm = new MainViewModel();
+        vm.AttachServices(dialogs, new StubUserInteractionService());
+        vm.ProjectFilePath = oldPath;
+        vm.AddImages(new[] { imagePath });
+        await vm.WaitForImageLoadAsync();
+
+        await vm.ImportYoloCommand.ExecuteAsync(null);
+        await vm.WaitForImageLoadAsync();
+        Assert.Null(vm.ProjectFilePath);
+
+        await vm.SaveProjectCommand.ExecuteAsync(null);
+        Assert.Equal(1, savePromptCount);
+        Assert.Equal(fooPath, vm.ProjectFilePath);
+        Assert.False(vm.IsDirty);
+
+        vm.CommitAnnotation(new Annotation
+        {
+            Kind = AnnotationKind.Box,
+            Box = new NormalizedBox { X = 0.2, Y = 0.2, Width = 0.2, Height = 0.2 },
+        });
+        Assert.True(vm.IsDirty);
+
+        vm.UndoCommand.Execute(null);
+        Assert.Equal(fooPath, vm.ProjectFilePath);
+        Assert.False(vm.IsDirty);
+        Assert.False(vm.SaveProjectCommand.CanExecute(null));
+
+        vm.CommitAnnotation(new Annotation
+        {
+            Kind = AnnotationKind.Box,
+            Box = new NormalizedBox { X = 0.3, Y = 0.3, Width = 0.2, Height = 0.2 },
+        });
+        await vm.SaveProjectCommand.ExecuteAsync(null);
+        Assert.Equal(1, savePromptCount);
+        Assert.Equal(fooPath, vm.ProjectFilePath);
+        Assert.False(vm.IsDirty);
+
+        vm.UndoCommand.Execute(null);
+        Assert.Equal(fooPath, vm.ProjectFilePath);
+        Assert.True(vm.IsDirty);
+
+        vm.UndoCommand.Execute(null);
+        await vm.WaitForImageLoadAsync();
+        Assert.Equal(oldPath, vm.ProjectFilePath);
+
+        vm.RedoCommand.Execute(null);
+        await vm.WaitForImageLoadAsync();
+        Assert.Equal(fooPath, vm.ProjectFilePath);
+
+        vm.RedoCommand.Execute(null);
+        Assert.Equal(fooPath, vm.ProjectFilePath);
+        Assert.False(vm.IsDirty);
+    }
+
+    [AvaloniaFact]
+    public async Task Save_later_step_after_import_then_undo_past_import_and_redo_preserves_project_path()
+    {
+        using var scope = new AppIoTestScope();
+        var imagePath = WriteFakePng(scope.FileSystem);
+        var dataset = WriteTinyDataset(scope.FileSystem);
+        var oldPath = InMemoryFileSystem.PreparePath(scope.FileSystem, "projects", $"old-{Guid.NewGuid():N}.annotator.json");
+        var fooPath = InMemoryFileSystem.PreparePath(scope.FileSystem, "projects", $"foo-{Guid.NewGuid():N}.annotator.json");
+        var dialogs = new StubFileDialogService
+        {
+            DataYamlPath = dataset,
+            SaveProjectPath = () => fooPath,
+        };
+
+        using var vm = new MainViewModel();
+        vm.AttachServices(dialogs, new StubUserInteractionService());
+        vm.ProjectFilePath = oldPath;
+        vm.AddImages(new[] { imagePath });
+        await vm.WaitForImageLoadAsync();
+
+        await vm.ImportYoloCommand.ExecuteAsync(null);
+        await vm.WaitForImageLoadAsync();
+        Assert.Null(vm.ProjectFilePath);
+
+        vm.CommitAnnotation(new Annotation
+        {
+            Kind = AnnotationKind.Box,
+            Box = new NormalizedBox { X = 0.1, Y = 0.1, Width = 0.2, Height = 0.2 },
+        });
+        await vm.SaveProjectCommand.ExecuteAsync(null);
+        Assert.Equal(fooPath, vm.ProjectFilePath);
+        Assert.False(vm.IsDirty);
+
+        vm.BeginAnnotationEdit();
+        vm.SelectedRow!.Item.Annotations[0].Box!.X = 0.45;
+        vm.CommitAnnotationEdit();
+        Assert.True(vm.IsDirty);
+
+        vm.UndoCommand.Execute(null);
+        Assert.Equal(fooPath, vm.ProjectFilePath);
+        Assert.False(vm.IsDirty);
+
+        vm.UndoCommand.Execute(null);
+        Assert.Equal(fooPath, vm.ProjectFilePath);
+        Assert.True(vm.IsDirty);
+
+        vm.UndoCommand.Execute(null);
+        await vm.WaitForImageLoadAsync();
+        Assert.Equal(oldPath, vm.ProjectFilePath);
+
+        vm.RedoCommand.Execute(null);
+        await vm.WaitForImageLoadAsync();
+        Assert.Equal(fooPath, vm.ProjectFilePath);
+        Assert.True(vm.IsDirty);
+
+        vm.RedoCommand.Execute(null);
+        Assert.Equal(fooPath, vm.ProjectFilePath);
+        Assert.False(vm.IsDirty);
+    }
+
+    [AvaloniaFact]
+    public async Task Import_from_unsaved_project_save_then_undo_across_import_restores_null_path()
+    {
+        using var scope = new AppIoTestScope();
+        var imagePath = WriteFakePng(scope.FileSystem);
+        var dataset = WriteTinyDataset(scope.FileSystem);
+        var fooPath = InMemoryFileSystem.PreparePath(scope.FileSystem, "projects", $"foo-{Guid.NewGuid():N}.annotator.json");
+        var dialogs = new StubFileDialogService
+        {
+            DataYamlPath = dataset,
+            SaveProjectPath = () => fooPath,
+        };
+
+        using var vm = new MainViewModel();
+        vm.AttachServices(dialogs, new StubUserInteractionService());
+        vm.AddImages(new[] { imagePath });
+        await vm.WaitForImageLoadAsync();
+        Assert.Null(vm.ProjectFilePath);
+
+        await vm.ImportYoloCommand.ExecuteAsync(null);
+        await vm.WaitForImageLoadAsync();
+        Assert.Null(vm.ProjectFilePath);
+
+        await vm.SaveProjectCommand.ExecuteAsync(null);
+        Assert.Equal(fooPath, vm.ProjectFilePath);
+        Assert.False(vm.IsDirty);
+
+        vm.CommitAnnotation(new Annotation
+        {
+            Kind = AnnotationKind.Box,
+            Box = new NormalizedBox { X = 0.2, Y = 0.2, Width = 0.2, Height = 0.2 },
+        });
+        vm.UndoCommand.Execute(null);
+        Assert.Equal(fooPath, vm.ProjectFilePath);
+        Assert.False(vm.IsDirty);
+
+        vm.UndoCommand.Execute(null);
+        await vm.WaitForImageLoadAsync();
+        Assert.Null(vm.ProjectFilePath);
+
+        vm.RedoCommand.Execute(null);
+        await vm.WaitForImageLoadAsync();
+        Assert.Equal(fooPath, vm.ProjectFilePath);
+        Assert.False(vm.IsDirty);
+    }
+
+    [Fact]
+    public void ProjectHistory_subsequent_steps_after_import_do_not_leak_RestoresProjectFilePath()
+    {
+        var project = CreateMultiImageProject(1);
+        var history = new ProjectHistory(project);
+        history.SetCurrentProjectFilePath("/old.annotator.json");
+
+        history.BeginBatch();
+        project.Images[0].AbsolutePath = "/imported/img-0.png";
+        Assert.True(history.EndBatch(project));
+        history.TagImportReplacingProjectFile("/old.annotator.json");
+
+        history.BeginBatch();
+        project.Classes.Add(new LabelClass { Id = 1, Name = "dog", ColorArgb = "#FFFF8A65" });
+        Assert.True(history.EndBatch(project));
+
+        var before = ProjectStore.Clone(project);
+        var after = ProjectStore.Clone(project);
+        after.Images[0].Annotations[0].Box!.X = 0.5;
+        history.CommitBeforeAndAfter(before, after);
+        project = after;
+
+        var beforeImage = history.CurrentSnapshot.Images[0];
+        project.Images[0].Annotations[0].Box!.Y = 0.6;
+        var afterImage = ImageSnapshot.From(project.Images[0]);
+        history.CommitImageEdit(0, beforeImage, afterImage, project);
+
+        for (var i = 0; i < 3; i++)
+        {
+            var undoneSameEpoch = history.TryUndo();
+            Assert.NotNull(undoneSameEpoch);
+            Assert.False(undoneSameEpoch!.Value.RestoresProjectFilePath);
+            Assert.Null(undoneSameEpoch.Value.ProjectFilePath);
+        }
+
+        var undoneAcrossImport = history.TryUndo();
+        Assert.NotNull(undoneAcrossImport);
+        Assert.True(undoneAcrossImport!.Value.RestoresProjectFilePath);
+        Assert.Equal("/old.annotator.json", undoneAcrossImport.Value.ProjectFilePath);
+
+        var redoneAcrossImport = history.TryRedo();
+        Assert.NotNull(redoneAcrossImport);
+        Assert.True(redoneAcrossImport!.Value.RestoresProjectFilePath);
+        Assert.Null(redoneAcrossImport.Value.ProjectFilePath);
+
+        history.SetCurrentProjectFilePath("/saved.annotator.json");
+
+        for (var i = 0; i < 3; i++)
+        {
+            var redoneSameEpoch = history.TryRedo();
+            Assert.NotNull(redoneSameEpoch);
+            Assert.False(redoneSameEpoch!.Value.RestoresProjectFilePath);
+            Assert.Null(redoneSameEpoch.Value.ProjectFilePath);
+        }
+
+        for (var i = 0; i < 3; i++)
+        {
+            var undoneSameEpoch = history.TryUndo();
+            Assert.NotNull(undoneSameEpoch);
+            Assert.False(undoneSameEpoch!.Value.RestoresProjectFilePath);
+            Assert.Null(undoneSameEpoch.Value.ProjectFilePath);
+        }
+
+        undoneAcrossImport = history.TryUndo();
+        Assert.NotNull(undoneAcrossImport);
+        Assert.True(undoneAcrossImport!.Value.RestoresProjectFilePath);
+        Assert.Equal("/old.annotator.json", undoneAcrossImport.Value.ProjectFilePath);
+
+        redoneAcrossImport = history.TryRedo();
+        Assert.NotNull(redoneAcrossImport);
+        Assert.True(redoneAcrossImport!.Value.RestoresProjectFilePath);
+        Assert.Equal("/saved.annotator.json", redoneAcrossImport.Value.ProjectFilePath);
+    }
+
+    [AvaloniaFact]
     public async Task Blocked_image_switch_keeps_the_current_image()
     {
         using var scope = new AppIoTestScope();
