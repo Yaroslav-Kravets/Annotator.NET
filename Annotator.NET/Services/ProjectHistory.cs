@@ -23,10 +23,16 @@ public sealed class ProjectHistory
     {
         ArgumentNullException.ThrowIfNull(project);
         var id = this.nextStepId++;
-        this.steps.Add(new HistoryStep(id, ProjectStore.Clone(project), false, null));
+        this.steps.Add(new HistoryStep(id, ProjectSnapshot.Capture(project), false, null));
         this.cleanStepId = id;
         this.classesCleanStepId = id;
     }
+
+    internal ProjectSnapshot CurrentSnapshot => this.steps[this.index].Snapshot;
+
+    internal int StepCount => this.steps.Count;
+
+    internal ProjectSnapshot GetStepSnapshot(int stepIndex) => this.steps[stepIndex].Snapshot;
 
     public bool IsSuppressed { get; set; }
 
@@ -75,14 +81,89 @@ public sealed class ProjectHistory
         }
 
         var current = this.steps[this.index];
-        this.TruncateRedo();
-        this.steps[this.index] = current with { Project = ProjectStore.Clone(before) };
-        this.steps.Add(current with { Id = this.nextStepId++, Project = ProjectStore.Clone(after) });
-        this.index++;
-        this.Trim();
+        var beforeSnapshot = ProjectSnapshot.Capture(before, current.Snapshot);
+        var afterSnapshot = ProjectSnapshot.Capture(after, beforeSnapshot);
+        this.PushBeforeAndAfter(beforeSnapshot, afterSnapshot);
+    }
+
+    internal void CommitBeforeAndAfterSnapshot(ProjectSnapshot before, AnnotationProject after)
+    {
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(after);
+        if (this.IsSuppressed || this.depth > 0)
+        {
+            return;
+        }
+
+        var (afterSnapshot, changed) = ProjectSnapshot.CaptureIfChanged(after, before);
+        if (!changed)
+        {
+            return;
+        }
+
+        this.PushBeforeAndAfter(before, afterSnapshot);
+    }
+
+    internal void CommitImageEdit(
+        int imageIndex,
+        ImageSnapshot beforeImage,
+        ImageSnapshot afterImage,
+        AnnotationProject currentProject)
+    {
+        ArgumentNullException.ThrowIfNull(beforeImage);
+        ArgumentNullException.ThrowIfNull(afterImage);
+        ArgumentNullException.ThrowIfNull(currentProject);
+        if (this.IsSuppressed || this.depth > 0 || beforeImage.ContentEquals(afterImage))
+        {
+            return;
+        }
+
+        var current = this.steps[this.index];
+        if (imageIndex >= 0
+            && imageIndex < current.Snapshot.Images.Length
+            && current.Snapshot.Version == currentProject.Version
+            && current.Snapshot.Images.Length == currentProject.Images.Count
+            && current.Snapshot.ClassesMatch(currentProject.Classes)
+            && string.Equals(current.Snapshot.Images[imageIndex].AbsolutePath, beforeImage.AbsolutePath, StringComparison.Ordinal)
+            && string.Equals(currentProject.Images[imageIndex].AbsolutePath, afterImage.AbsolutePath, StringComparison.Ordinal))
+        {
+            var beforeSnapshot = current.Snapshot.WithImage(imageIndex, beforeImage);
+            var afterSnapshot = beforeSnapshot.WithImage(imageIndex, afterImage);
+            if (!ReferenceEquals(beforeSnapshot, afterSnapshot))
+            {
+                this.PushBeforeAndAfter(beforeSnapshot, afterSnapshot);
+            }
+
+            return;
+        }
+
+        var fallbackAfter = ProjectSnapshot.Capture(currentProject, current.Snapshot);
+        var fallbackBefore = imageIndex >= 0
+            && imageIndex < fallbackAfter.Images.Length
+            && string.Equals(fallbackAfter.Images[imageIndex].AbsolutePath, beforeImage.AbsolutePath, StringComparison.Ordinal)
+            ? fallbackAfter.WithImage(imageIndex, beforeImage)
+            : current.Snapshot;
+        if (!fallbackBefore.ContentEquals(fallbackAfter))
+        {
+            this.PushBeforeAndAfter(fallbackBefore, fallbackAfter);
+        }
     }
 
     public (AnnotationProject Project, bool RestoresProjectFilePath, string? ProjectFilePath)? TryUndo()
+    {
+        return this.TryUndoSnapshot() is { } step
+            ? (step.Snapshot.ToMutable(), step.RestoresProjectFilePath, step.ProjectFilePath)
+            : null;
+    }
+
+    public (AnnotationProject Project, bool RestoresProjectFilePath, string? ProjectFilePath)? TryRedo()
+    {
+        return this.TryRedoSnapshot() is { } step
+            ? (step.Snapshot.ToMutable(), step.RestoresProjectFilePath, step.ProjectFilePath)
+            : null;
+    }
+
+    internal (ProjectSnapshot Snapshot, bool RestoresProjectFilePath, string? ProjectFilePath)? TryUndoSnapshot()
     {
         if (!this.CanUndo)
         {
@@ -90,10 +171,10 @@ public sealed class ProjectHistory
         }
 
         this.index--;
-        return this.RestoreCurrent();
+        return this.RestoreCurrentSnapshot();
     }
 
-    public (AnnotationProject Project, bool RestoresProjectFilePath, string? ProjectFilePath)? TryRedo()
+    internal (ProjectSnapshot Snapshot, bool RestoresProjectFilePath, string? ProjectFilePath)? TryRedoSnapshot()
     {
         if (!this.CanRedo)
         {
@@ -101,7 +182,7 @@ public sealed class ProjectHistory
         }
 
         this.index++;
-        return this.RestoreCurrent();
+        return this.RestoreCurrentSnapshot();
     }
 
     public void MarkProjectClean() => this.cleanStepId = this.steps[this.index].Id;
@@ -134,33 +215,43 @@ public sealed class ProjectHistory
         ArgumentNullException.ThrowIfNull(project);
         var id = this.nextStepId++;
         this.steps.Clear();
-        this.steps.Add(new HistoryStep(id, ProjectStore.Clone(project), false, null));
+        this.steps.Add(new HistoryStep(id, ProjectSnapshot.Capture(project), false, null));
         this.index = 0;
         this.depth = 0;
         this.cleanStepId = projectClean ? id : 0;
         this.classesCleanStepId = classesClean ? id : 0;
     }
 
-    private (AnnotationProject Project, bool RestoresProjectFilePath, string? ProjectFilePath) RestoreCurrent()
+    private (ProjectSnapshot Snapshot, bool RestoresProjectFilePath, string? ProjectFilePath) RestoreCurrentSnapshot()
     {
         var step = this.steps[this.index];
-        return (ProjectStore.Clone(step.Project), step.RestoresProjectFilePath, step.ProjectFilePath);
+        return (step.Snapshot, step.RestoresProjectFilePath, step.ProjectFilePath);
     }
 
     private bool AppendIfChanged(AnnotationProject current)
     {
-        var after = ProjectStore.Clone(current);
         var step = this.steps[this.index];
-        if (ProjectStore.ContentEquals(step.Project, after))
+        var (after, changed) = ProjectSnapshot.CaptureIfChanged(current, step.Snapshot);
+        if (!changed)
         {
             return false;
         }
 
         this.TruncateRedo();
-        this.steps.Add(step with { Id = this.nextStepId++, Project = after });
+        this.steps.Add(step with { Id = this.nextStepId++, Snapshot = after });
         this.index++;
         this.Trim();
         return true;
+    }
+
+    private void PushBeforeAndAfter(ProjectSnapshot beforeSnapshot, ProjectSnapshot afterSnapshot)
+    {
+        var current = this.steps[this.index];
+        this.TruncateRedo();
+        this.steps[this.index] = current with { Snapshot = beforeSnapshot };
+        this.steps.Add(current with { Id = this.nextStepId++, Snapshot = afterSnapshot });
+        this.index++;
+        this.Trim();
     }
 
     private void TruncateRedo()
@@ -185,5 +276,5 @@ public sealed class ProjectHistory
         }
     }
 
-    private sealed record HistoryStep(long Id, AnnotationProject Project, bool RestoresProjectFilePath, string? ProjectFilePath);
+    private sealed record HistoryStep(long Id, ProjectSnapshot Snapshot, bool RestoresProjectFilePath, string? ProjectFilePath);
 }

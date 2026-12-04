@@ -18,7 +18,7 @@ public sealed class ImageRowViewModel : ObservableObject
         this.Item = item;
     }
 
-    public ImageItem Item { get; }
+    public ImageItem Item { get; private set; }
 
     public string Display => this.Item.FileName;
 
@@ -27,6 +27,14 @@ public sealed class ImageRowViewModel : ObservableObject
     public bool Missing => !AppIo.FileSystem.File.Exists(this.Item.AbsolutePath);
 
     public string StatusPrefix => this.Missing ? "!" : string.Empty;
+
+    internal void ReplaceItem(ImageItem item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        this.Item = item;
+        this.OnPropertyChanged(nameof(this.Item));
+        this.Refresh();
+    }
 
     public void Refresh()
     {

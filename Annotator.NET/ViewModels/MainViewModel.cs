@@ -25,7 +25,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private string? loadedBitmapPath;
     private string? loadingBitmapPath;
     private string? imageLoadError;
-    private AnnotationProject? pendingBeforeEdit;
+    private PendingImageEdit? pendingImageEdit;
+    private ProjectSnapshot? pendingFullBeforeEdit;
     private CancellationTokenSource? busyCts;
     private CancellationTokenSource? imageLoadCts;
     private long imageLoadVersion;
@@ -155,6 +156,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         this.disposed = true;
     }
 
+    internal ProjectHistory History => this.history;
+
     internal Task WaitForImageLoadAsync() => this.currentImageLoadTask;
 
     private void HandleSelectedRowChanged()
@@ -273,23 +276,73 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public void BeginAnnotationEdit()
     {
         this.Project.Classes = this.Classes.ToList();
-        this.pendingBeforeEdit = ProjectStore.Clone(this.Project);
+        this.pendingImageEdit = null;
+        this.pendingFullBeforeEdit = null;
+
+        if (this.SelectedRow is { } row)
+        {
+            var imageIndex = this.Project.Images.IndexOf(row.Item);
+            if (imageIndex >= 0)
+            {
+                var currentImages = this.history.CurrentSnapshot.Images;
+                var beforeImage = imageIndex < currentImages.Length && currentImages[imageIndex].Matches(row.Item)
+                    ? currentImages[imageIndex]
+                    : ImageSnapshot.From(row.Item);
+                this.pendingImageEdit = new PendingImageEdit(imageIndex, row.Item, beforeImage);
+                return;
+            }
+        }
+
+        this.pendingFullBeforeEdit = ProjectSnapshot.Capture(this.Project, this.history.CurrentSnapshot);
     }
 
     public void CommitAnnotationEdit()
     {
-        if (this.pendingBeforeEdit is null)
+        var imageEdit = this.pendingImageEdit;
+        var fullBefore = this.pendingFullBeforeEdit;
+        this.pendingImageEdit = null;
+        this.pendingFullBeforeEdit = null;
+
+        if (imageEdit is null && fullBefore is null)
         {
             return;
         }
 
         this.Project.Classes = this.Classes.ToList();
-        this.history.CommitBeforeAndAfter(this.pendingBeforeEdit, this.Project);
-        this.pendingBeforeEdit = null;
+        if (imageEdit is not null)
+        {
+            if (imageEdit.ImageIndex < this.Project.Images.Count
+                && ReferenceEquals(this.Project.Images[imageEdit.ImageIndex], imageEdit.Image))
+            {
+                if (!imageEdit.BeforeSnapshot.Matches(imageEdit.Image))
+                {
+                    var afterImage = ImageSnapshot.From(imageEdit.Image);
+                    this.history.CommitImageEdit(imageEdit.ImageIndex, imageEdit.BeforeSnapshot, afterImage, this.Project);
+                }
+            }
+            else
+            {
+                var current = this.history.CurrentSnapshot;
+                var fallbackBefore = imageEdit.ImageIndex < current.Images.Length
+                    && string.Equals(current.Images[imageEdit.ImageIndex].AbsolutePath, imageEdit.BeforeSnapshot.AbsolutePath, StringComparison.Ordinal)
+                    ? current.WithImage(imageEdit.ImageIndex, imageEdit.BeforeSnapshot)
+                    : current;
+                this.history.CommitBeforeAndAfterSnapshot(fallbackBefore, this.Project);
+            }
+        }
+        else if (fullBefore is not null)
+        {
+            this.history.CommitBeforeAndAfterSnapshot(fullBefore, this.Project);
+        }
+
         this.OnHistoryChanged();
     }
 
-    public void CancelAnnotationEdit() => this.pendingBeforeEdit = null;
+    public void CancelAnnotationEdit()
+    {
+        this.pendingImageEdit = null;
+        this.pendingFullBeforeEdit = null;
+    }
 
     private bool CanUndo() => this.history.CanUndo && this.CanLeaveImage();
 
@@ -335,35 +388,93 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private static StringComparison PathComparison =>
         OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
-    private void RestoreSnapshot(AnnotationProject snapshot)
+    private void RestoreSnapshot(ProjectSnapshot snapshot)
     {
-        var previousPaths = this.Project.Images
-            .Select(i => i.AbsolutePath)
-            .ToHashSet(PathComparer);
         var path = this.SelectedRow?.Item.AbsolutePath;
         var annId = this.SelectedAnnotation?.Id;
         this.restoring = true;
         this.history.IsSuppressed = true;
         try
         {
-            this.Project.Classes.Clear();
-            this.Project.Classes.AddRange(snapshot.Classes);
-            this.Project.Images.Clear();
-            this.Project.Images.AddRange(snapshot.Images);
-            this.SyncClasses(ensureDefaultClass: false);
-
-            ImageRowViewModel? restored = null;
-            this.SyncImages(rows =>
+            this.Project.Version = snapshot.Version;
+            if (!snapshot.ClassesMatch(this.Classes) || !snapshot.ClassesMatch(this.Project.Classes))
             {
-                restored = rows.FirstOrDefault(r => !previousPaths.Contains(r.Item.AbsolutePath));
-                return restored ?? (path is not null
-                    ? rows.FirstOrDefault(r => string.Equals(r.Item.AbsolutePath, path, PathComparison))
-                    : null);
-            });
+                this.Project.Classes.Clear();
+                this.Project.Classes.AddRange(snapshot.CloneClasses());
+                this.SyncClasses(ensureDefaultClass: false);
+            }
 
-            if (restored is null && annId is Guid id)
+            if (this.HasMatchingImageOrder(snapshot))
             {
-                this.SelectedAnnotation = this.CurrentAnnotations.FirstOrDefault(a => a.Id == id);
+                var selectedRowUpdated = false;
+                for (var i = 0; i < snapshot.Images.Length; i++)
+                {
+                    var snapImg = snapshot.Images[i];
+                    if (!snapImg.Matches(this.Project.Images[i]))
+                    {
+                        var restoredItem = snapImg.ToMutable();
+                        this.Project.Images[i] = restoredItem;
+                        this.ImageRows[i].ReplaceItem(restoredItem);
+                        if (ReferenceEquals(this.SelectedRow, this.ImageRows[i]))
+                        {
+                            selectedRowUpdated = true;
+                        }
+                    }
+                }
+
+                if (this.SelectedRow is null && this.ImageRows.Count > 0)
+                {
+                    this.SelectedRow = this.ImageRows[0];
+                }
+                else if (selectedRowUpdated)
+                {
+                    this.RefreshCurrentAnnotations();
+                }
+
+                if (annId is Guid id)
+                {
+                    this.SelectedAnnotation = this.CurrentAnnotations.FirstOrDefault(a => a.Id == id);
+                }
+
+                this.UpdateStatus();
+            }
+            else
+            {
+                var previousPaths = this.Project.Images
+                    .Select(i => i.AbsolutePath)
+                    .ToHashSet(PathComparer);
+                var existingByPath = new Dictionary<string, ImageItem>(this.Project.Images.Count, StringComparer.Ordinal);
+                foreach (var existing in this.Project.Images)
+                {
+                    existingByPath.TryAdd(existing.AbsolutePath, existing);
+                }
+
+                this.Project.Images.Clear();
+                foreach (var snapImg in snapshot.Images)
+                {
+                    if (existingByPath.Remove(snapImg.AbsolutePath, out var existing) && snapImg.Matches(existing))
+                    {
+                        this.Project.Images.Add(existing);
+                    }
+                    else
+                    {
+                        this.Project.Images.Add(snapImg.ToMutable());
+                    }
+                }
+
+                ImageRowViewModel? restored = null;
+                this.SyncImages(rows =>
+                {
+                    restored = rows.FirstOrDefault(r => !previousPaths.Contains(r.Item.AbsolutePath));
+                    return restored ?? (path is not null
+                        ? rows.FirstOrDefault(r => string.Equals(r.Item.AbsolutePath, path, PathComparison))
+                        : null);
+                });
+
+                if (restored is null && annId is Guid id)
+                {
+                    this.SelectedAnnotation = this.CurrentAnnotations.FirstOrDefault(a => a.Id == id);
+                }
             }
         }
         finally
@@ -376,6 +487,27 @@ public partial class MainViewModel : ObservableObject, IDisposable
         this.NotifyImageCountCommands();
     }
 
+    private bool HasMatchingImageOrder(ProjectSnapshot snapshot)
+    {
+        if (this.Project.Images.Count != snapshot.Images.Length
+            || this.ImageRows.Count != snapshot.Images.Length)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < snapshot.Images.Length; i++)
+        {
+            var expectedPath = snapshot.Images[i].AbsolutePath;
+            if (!string.Equals(this.Project.Images[i].AbsolutePath, expectedPath, StringComparison.Ordinal)
+                || !string.Equals(this.ImageRows[i].Item.AbsolutePath, expectedPath, StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     [RelayCommand(CanExecute = nameof(CanUndo))]
     private void Undo()
     {
@@ -384,7 +516,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var restored = this.history.TryUndo();
+        var restored = this.history.TryUndoSnapshot();
         if (restored is { } step)
         {
             this.ApplyHistoryStep(step);
@@ -399,16 +531,16 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var restored = this.history.TryRedo();
+        var restored = this.history.TryRedoSnapshot();
         if (restored is { } step)
         {
             this.ApplyHistoryStep(step);
         }
     }
 
-    private void ApplyHistoryStep((AnnotationProject Project, bool RestoresProjectFilePath, string? ProjectFilePath) step)
+    private void ApplyHistoryStep((ProjectSnapshot Snapshot, bool RestoresProjectFilePath, string? ProjectFilePath) step)
     {
-        this.RestoreSnapshot(step.Project);
+        this.RestoreSnapshot(step.Snapshot);
         if (step.RestoresProjectFilePath)
         {
             this.ProjectFilePath = step.ProjectFilePath;
@@ -1444,4 +1576,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
     }
 
     private sealed record ImageLoadOutcome(Bitmap? Bitmap, string? ErrorMessage);
+
+    private sealed record PendingImageEdit(int ImageIndex, ImageItem Image, ImageSnapshot BeforeSnapshot);
 }

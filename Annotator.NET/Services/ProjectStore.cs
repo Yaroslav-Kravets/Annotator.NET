@@ -125,6 +125,177 @@ public static class ProjectStore
     {
         ArgumentNullException.ThrowIfNull(left);
         ArgumentNullException.ThrowIfNull(right);
-        return JsonSerializer.Serialize(left, Options) == JsonSerializer.Serialize(right, Options);
+
+        if (ReferenceEquals(left, right))
+        {
+            return true;
+        }
+
+        return left.Version == right.Version
+            && ClassesEqual(left.Classes, right.Classes)
+            && ImagesEqual(left.Images, right.Images);
+    }
+
+    internal static bool AnnotationsEqual(Annotation? left, Annotation? right)
+    {
+        if (ReferenceEquals(left, right))
+        {
+            return true;
+        }
+
+        if (left is null || right is null)
+        {
+            return false;
+        }
+
+        return left.Id == right.Id
+            && left.ClassId == right.ClassId
+            && left.Kind == right.Kind
+            && BoxesEqual(left.Box, right.Box)
+            && PolygonPointsEqual(left.PolygonPoints, right.PolygonPoints);
+    }
+
+    internal static bool BoxesEqual(NormalizedBox? left, NormalizedBox? right)
+    {
+        if (ReferenceEquals(left, right))
+        {
+            return true;
+        }
+
+        if (left is null || right is null)
+        {
+            return false;
+        }
+
+        return left.X.Equals(right.X)
+            && left.Y.Equals(right.Y)
+            && left.Width.Equals(right.Width)
+            && left.Height.Equals(right.Height);
+    }
+
+    internal static bool LabelsEqual(LabelClass? left, LabelClass? right)
+    {
+        if (ReferenceEquals(left, right))
+        {
+            return true;
+        }
+
+        if (left is null || right is null)
+        {
+            return false;
+        }
+
+        return left.Id == right.Id
+            && string.Equals(left.Name, right.Name, StringComparison.Ordinal)
+            && string.Equals(left.ColorArgb, right.ColorArgb, StringComparison.Ordinal);
+    }
+
+    private static bool ClassesEqual(IReadOnlyList<LabelClass>? left, IReadOnlyList<LabelClass>? right)
+    {
+        if (ReferenceEquals(left, right))
+        {
+            return true;
+        }
+
+        if (left is null || right is null || left.Count != right.Count)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < left.Count; i++)
+        {
+            if (!LabelsEqual(left[i], right[i]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool ImagesEqual(IReadOnlyList<ImageItem>? left, IReadOnlyList<ImageItem>? right)
+    {
+        if (ReferenceEquals(left, right))
+        {
+            return true;
+        }
+
+        if (left is null || right is null || left.Count != right.Count)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < left.Count; i++)
+        {
+            if (!ImageItemsEqual(left[i], right[i]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool ImageItemsEqual(ImageItem? left, ImageItem? right)
+    {
+        if (ReferenceEquals(left, right))
+        {
+            return true;
+        }
+
+        if (left is null || right is null)
+        {
+            return false;
+        }
+
+        if (!string.Equals(left.AbsolutePath, right.AbsolutePath, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var leftAnns = left.Annotations;
+        var rightAnns = right.Annotations;
+        if (ReferenceEquals(leftAnns, rightAnns))
+        {
+            return true;
+        }
+
+        if (leftAnns is null || rightAnns is null || leftAnns.Count != rightAnns.Count)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < leftAnns.Count; i++)
+        {
+            if (!AnnotationsEqual(leftAnns[i], rightAnns[i]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool PolygonPointsEqual(IReadOnlyList<double>? left, IReadOnlyList<double>? right)
+    {
+        if (ReferenceEquals(left, right))
+        {
+            return true;
+        }
+
+        if (left is null || right is null || left.Count != right.Count)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < left.Count; i++)
+        {
+            if (!left[i].Equals(right[i]))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

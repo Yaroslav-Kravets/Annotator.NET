@@ -487,6 +487,202 @@ public class UndoHistoryTests
         Assert.Equal(0.1, undone!.Value.Project.Images[0].Annotations[0].Box!.X, 6);
     }
 
+    [Fact]
+    public void History_shares_unchanged_image_snapshots_across_single_image_edits()
+    {
+        var project = CreateMultiImageProject(3);
+        var history = new ProjectHistory(project);
+
+        history.BeginBatch();
+        project.Images[1].Annotations[0].Box!.X = 0.65;
+        Assert.True(history.EndBatch(project));
+
+        var before = ProjectStore.Clone(project);
+        var after = ProjectStore.Clone(project);
+        after.Images[1].Annotations[0].Box!.Y = 0.75;
+        history.CommitBeforeAndAfter(before, after);
+
+        // Mutating live/caller instances afterward must not affect stored snapshots.
+        project.Images[0].Annotations[0].Box!.X = 0.99;
+        before.Images[2].Annotations[0].Box!.X = 0.88;
+
+        Assert.Equal(3, history.StepCount);
+        var step0 = history.GetStepSnapshot(0);
+        var step1 = history.GetStepSnapshot(1);
+        var step2 = history.GetStepSnapshot(2);
+
+        Assert.Same(step0.Images[0], step1.Images[0]);
+        Assert.Same(step0.Images[0], step2.Images[0]);
+        Assert.Same(step0.Images[2], step1.Images[2]);
+        Assert.Same(step0.Images[2], step2.Images[2]);
+        Assert.NotSame(step0.Images[1], step1.Images[1]);
+        Assert.NotSame(step1.Images[1], step2.Images[1]);
+
+        var initial = history.TryUndo()!.Value.Project;
+        Assert.Equal(0.1, initial.Images[0].Annotations[0].Box!.X, 6);
+        Assert.Equal(0.1, initial.Images[1].Annotations[0].Box!.Y, 6);
+        Assert.Equal(0.1, initial.Images[2].Annotations[0].Box!.X, 6);
+    }
+
+    [Fact]
+    public void History_shares_remaining_image_snapshots_when_removing_first_image()
+    {
+        var project = CreateMultiImageProject(3);
+        var history = new ProjectHistory(project);
+
+        history.BeginBatch();
+        project.Images.RemoveAt(0);
+        Assert.True(history.EndBatch(project));
+
+        var step0 = history.GetStepSnapshot(0);
+        var step1 = history.GetStepSnapshot(1);
+        Assert.Equal(2, step1.Images.Length);
+        Assert.Same(step0.Images[1], step1.Images[0]);
+        Assert.Same(step0.Images[2], step1.Images[1]);
+    }
+
+    [Fact]
+    public void History_shares_image_snapshots_across_class_only_edits()
+    {
+        var project = CreateMultiImageProject(2);
+        var history = new ProjectHistory(project);
+
+        history.BeginBatch();
+        project.Classes.Add(new LabelClass { Id = 1, Name = "dog", ColorArgb = "#FFFF8A65" });
+        Assert.True(history.EndBatch(project));
+
+        var step0 = history.GetStepSnapshot(0);
+        var step1 = history.GetStepSnapshot(1);
+        Assert.Same(step0.Images[0], step1.Images[0]);
+        Assert.Same(step0.Images[1], step1.Images[1]);
+    }
+
+    [AvaloniaFact]
+    public async Task Scoped_annotation_drag_shares_unchanged_images_and_preserves_image_rows_on_undo()
+    {
+        using var scope = new AppIoTestScope();
+        var first = WriteFakePng(scope.FileSystem);
+        var second = WriteFakePng(scope.FileSystem);
+        using var vm = new MainViewModel();
+        vm.AddImages(new[] { first, second });
+        vm.SelectedRow = vm.ImageRows[1];
+        await vm.WaitForImageLoadAsync();
+
+        var ann = new Annotation
+        {
+            Kind = AnnotationKind.Box,
+            Box = new NormalizedBox { X = 0.1, Y = 0.2, Width = 0.3, Height = 0.4 },
+        };
+        vm.CommitAnnotation(ann);
+        vm.SelectAnnotation(vm.CurrentAnnotations[0]);
+
+        var row0Before = vm.ImageRows[0];
+        var row1Before = vm.ImageRows[1];
+        var bitmapBefore = vm.CurrentBitmap;
+        var snapBeforeDrag = vm.History.CurrentSnapshot;
+
+        vm.BeginAnnotationEdit();
+        vm.SelectedRow.Item.Annotations[0].Box!.X = 0.55;
+        vm.CommitAnnotationEdit();
+
+        var snapAfterDrag = vm.History.CurrentSnapshot;
+        Assert.Same(snapBeforeDrag.Images[0], snapAfterDrag.Images[0]);
+        Assert.NotSame(snapBeforeDrag.Images[1], snapAfterDrag.Images[1]);
+
+        vm.UndoCommand.Execute(null);
+        Assert.Same(row0Before, vm.ImageRows[0]);
+        Assert.Same(row1Before, vm.ImageRows[1]);
+        Assert.Same(bitmapBefore, vm.CurrentBitmap);
+        Assert.InRange(vm.SelectedRow.Item.Annotations[0].Box!.X, 0.09, 0.11);
+        Assert.NotNull(vm.SelectedAnnotation);
+        Assert.Equal(ann.Id, vm.SelectedAnnotation!.Id);
+
+        vm.RedoCommand.Execute(null);
+        Assert.Same(row0Before, vm.ImageRows[0]);
+        Assert.Same(row1Before, vm.ImageRows[1]);
+        Assert.InRange(vm.SelectedRow.Item.Annotations[0].Box!.X, 0.54, 0.56);
+    }
+
+    [AvaloniaFact]
+    public async Task CancelAnnotationEdit_and_noop_CommitAnnotationEdit_do_not_record_history()
+    {
+        using var scope = new AppIoTestScope();
+        var imagePath = WriteFakePng(scope.FileSystem);
+        using var vm = new MainViewModel();
+        vm.AddImages(new[] { imagePath });
+        await vm.WaitForImageLoadAsync();
+        vm.CommitAnnotation(new Annotation
+        {
+            Kind = AnnotationKind.Box,
+            Box = new NormalizedBox { X = 0.1, Y = 0.2, Width = 0.3, Height = 0.4 },
+        });
+        vm.MarkProjectClean();
+        var stepsBefore = vm.History.StepCount;
+
+        vm.BeginAnnotationEdit();
+        vm.CancelAnnotationEdit();
+        vm.CommitAnnotationEdit();
+        Assert.Equal(stepsBefore, vm.History.StepCount);
+        Assert.False(vm.IsDirty);
+
+        vm.BeginAnnotationEdit();
+        vm.CommitAnnotationEdit();
+        Assert.Equal(stepsBefore, vm.History.StepCount);
+        Assert.False(vm.IsDirty);
+    }
+
+    [Fact]
+    public void Large_project_single_image_edit_and_undo_shares_snapshots()
+    {
+        const int imageCount = 2000;
+        var project = CreateMultiImageProject(imageCount, annotationsPerImage: 10);
+        var history = new ProjectHistory(project);
+
+        var targetIndex = 1234;
+        var currentSnap = history.CurrentSnapshot;
+        var beforeImage = currentSnap.Images[targetIndex];
+        project.Images[targetIndex].Annotations[0].Box!.X = 0.77;
+        var afterImage = ImageSnapshot.From(project.Images[targetIndex]);
+
+        history.CommitImageEdit(targetIndex, beforeImage, afterImage, project);
+
+        Assert.Equal(2, history.StepCount);
+        var step0 = history.GetStepSnapshot(0);
+        var step1 = history.GetStepSnapshot(1);
+        Assert.Same(step0.Images[0], step1.Images[0]);
+        Assert.Same(step0.Images[imageCount - 1], step1.Images[imageCount - 1]);
+        Assert.NotSame(step0.Images[targetIndex], step1.Images[targetIndex]);
+
+        var undone = history.TryUndo();
+        Assert.NotNull(undone);
+        Assert.Equal(0.1, undone!.Value.Project.Images[targetIndex].Annotations[0].Box!.X, 6);
+    }
+
+    private static AnnotationProject CreateMultiImageProject(int imageCount, int annotationsPerImage = 1)
+    {
+        var project = new AnnotationProject
+        {
+            Classes = [new LabelClass { Id = 0, Name = "cat", ColorArgb = "#FF4FC3F7" }],
+        };
+        for (var i = 0; i < imageCount; i++)
+        {
+            var item = new ImageItem { AbsolutePath = $"/tmp/img-{i}.png" };
+            for (var a = 0; a < annotationsPerImage; a++)
+            {
+                item.Annotations.Add(new Annotation
+                {
+                    ClassId = 0,
+                    Kind = AnnotationKind.Box,
+                    Box = new NormalizedBox { X = 0.1, Y = 0.1, Width = 0.2, Height = 0.2 },
+                });
+            }
+
+            project.Images.Add(item);
+        }
+
+        return project;
+    }
+
     private static string WriteFakePng(MockFileSystem fs)
     {
         var path = InMemoryFileSystem.PreparePath(fs, "images", $"annotator-undo-{Guid.NewGuid():N}.png");
