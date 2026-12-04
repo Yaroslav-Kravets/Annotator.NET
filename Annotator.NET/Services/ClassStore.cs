@@ -32,7 +32,7 @@ public static class ClassStore
         var file = new ClassListFile { Classes = classes.ToList() };
         var json = JsonSerializer.Serialize(file, Options);
         cancellationToken.ThrowIfCancellationRequested();
-        AppIo.FileSystem.File.WriteAllText(path, json);
+        AppIo.WriteAllTextAtomic(path, json, cancellationToken);
     }
 
     public static (ClassListFile File, ValidationResult Validation) Load(

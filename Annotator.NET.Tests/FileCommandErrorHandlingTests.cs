@@ -8,6 +8,7 @@ namespace Annotator.NET.Tests;
 
 using System.Security;
 using Annotator.NET.FileSystem.TestSupport;
+using Annotator.NET.Models;
 using Annotator.NET.Services;
 using Annotator.NET.ViewModels;
 using Avalonia.Headless.XUnit;
@@ -416,5 +417,118 @@ public class FileCommandErrorHandlingTests
 
         Assert.False(vm.IsBusy);
         Assert.Equal(0, ui.ShowValidationCallCount);
+    }
+
+    [Fact]
+    public void ProjectStore_save_writes_via_temp_file_in_same_directory_and_preserves_existing_file_on_write_failure()
+    {
+        using var scope = new AppIoTestScope();
+        var fs = scope.FileSystem;
+        var projectPath = InMemoryFileSystem.PreparePath(fs, "projects", "sample.annotator.json");
+        const string originalJson = "{\"version\":1,\"classes\":[],\"images\":[]}";
+        fs.File.WriteAllText(projectPath, originalJson);
+
+        string? observedWritePath = null;
+        string? observedMoveSrc = null;
+        string? observedMoveDst = null;
+        AppIo.FileSystem = new HookedFileSystem(
+            fs,
+            onWriteAllText: p => observedWritePath = p,
+            onMove: (src, dst) =>
+            {
+                observedMoveSrc = src;
+                observedMoveDst = dst;
+            });
+
+        var project = new AnnotationProject
+        {
+            Classes = [new LabelClass { Id = 0, Name = "bee", ColorArgb = "#FF4FC3F7" }],
+        };
+        ProjectStore.Save(project, projectPath);
+
+        Assert.NotNull(observedWritePath);
+        Assert.NotEqual(projectPath, observedWritePath);
+        Assert.Equal(fs.Path.GetDirectoryName(projectPath), fs.Path.GetDirectoryName(observedWritePath));
+        Assert.Equal(observedWritePath, observedMoveSrc);
+        Assert.Equal(projectPath, observedMoveDst);
+        Assert.False(fs.File.Exists(observedWritePath));
+        Assert.Single(fs.Directory.GetFiles(fs.Path.GetDirectoryName(projectPath)!));
+
+        var savedBeforeFailure = fs.File.ReadAllText(projectPath);
+        AppIo.FileSystem = new HookedFileSystem(
+            fs,
+            onWriteAllText: p =>
+            {
+                fs.File.WriteAllText(p, "partial");
+                throw new IOException("Disk full");
+            });
+
+        var ex = Assert.Throws<IOException>(() => ProjectStore.Save(new AnnotationProject(), projectPath));
+        Assert.Equal("Disk full", ex.Message);
+        Assert.Equal(savedBeforeFailure, fs.File.ReadAllText(projectPath));
+        Assert.Single(fs.Directory.GetFiles(fs.Path.GetDirectoryName(projectPath)!));
+    }
+
+    [Fact]
+    public void ClassStore_save_writes_via_temp_file_and_cleans_up_temp_file_on_move_failure()
+    {
+        using var scope = new AppIoTestScope();
+        var fs = scope.FileSystem;
+        var classesPath = InMemoryFileSystem.PreparePath(fs, "classes", "labels.annotator-classes.json");
+        const string originalJson = "{\"classes\":[{\"id\":0,\"name\":\"existing\",\"colorArgb\":\"#FF4FC3F7\"}]}";
+        fs.File.WriteAllText(classesPath, originalJson);
+
+        string? observedWritePath = null;
+        AppIo.FileSystem = new HookedFileSystem(
+            fs,
+            onWriteAllText: p => observedWritePath = p,
+            onMove: (_, _) => throw new IOException("Target locked"));
+
+        var updated = new[] { new LabelClass { Id = 0, Name = "updated", ColorArgb = "#FF4FC3F7" } };
+        var ex = Assert.Throws<IOException>(() => ClassStore.Save(updated, classesPath));
+
+        Assert.Equal("Target locked", ex.Message);
+        Assert.NotNull(observedWritePath);
+        Assert.NotEqual(classesPath, observedWritePath);
+        Assert.Equal(fs.Path.GetDirectoryName(classesPath), fs.Path.GetDirectoryName(observedWritePath));
+        Assert.False(fs.File.Exists(observedWritePath));
+        Assert.Equal(originalJson, fs.File.ReadAllText(classesPath));
+        Assert.Single(fs.Directory.GetFiles(fs.Path.GetDirectoryName(classesPath)!));
+
+        AppIo.FileSystem = fs;
+        ClassStore.Save(updated, classesPath);
+        Assert.Contains("\"updated\"", fs.File.ReadAllText(classesPath), StringComparison.Ordinal);
+        Assert.Single(fs.Directory.GetFiles(fs.Path.GetDirectoryName(classesPath)!));
+    }
+
+    [Fact]
+    public void ProjectStore_save_cancellation_before_move_preserves_existing_file_and_cleans_temp()
+    {
+        using var scope = new AppIoTestScope();
+        var fs = scope.FileSystem;
+        var projectPath = InMemoryFileSystem.PreparePath(fs, "projects", "cancel.annotator.json");
+        const string originalJson = "{\"version\":1,\"classes\":[],\"images\":[]}";
+        fs.File.WriteAllText(projectPath, originalJson);
+
+        using var cts = new CancellationTokenSource();
+        string? observedWritePath = null;
+        AppIo.FileSystem = new HookedFileSystem(
+            fs,
+            onWriteAllText: p =>
+            {
+                observedWritePath = p;
+                cts.Cancel();
+            });
+
+        var project = new AnnotationProject
+        {
+            Classes = [new LabelClass { Id = 0, Name = "cancelled", ColorArgb = "#FF4FC3F7" }],
+        };
+
+        Assert.Throws<OperationCanceledException>(() => ProjectStore.Save(project, projectPath, cts.Token));
+        Assert.NotNull(observedWritePath);
+        Assert.False(fs.File.Exists(observedWritePath));
+        Assert.Equal(originalJson, fs.File.ReadAllText(projectPath));
+        Assert.Single(fs.Directory.GetFiles(fs.Path.GetDirectoryName(projectPath)!));
     }
 }

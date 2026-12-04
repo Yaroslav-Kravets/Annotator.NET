@@ -18,11 +18,12 @@ internal sealed class HookedFileSystem : IFileSystem
         Action<string>? onWriteAllText = null,
         Action<string, string>? onCopy = null,
         Action<string>? onEnumerateFiles = null,
-        Action<string>? onGetFullPath = null)
+        Action<string>? onGetFullPath = null,
+        Action<string, string>? onMove = null)
     {
         ArgumentNullException.ThrowIfNull(inner);
         this.inner = inner;
-        this.File = HookedFile.Create(inner.File, onReadAllText, onWriteAllText, onCopy);
+        this.File = HookedFile.Create(inner.File, onReadAllText, onWriteAllText, onCopy, onMove);
         this.Directory = onEnumerateFiles is null
             ? inner.Directory
             : HookedDirectory.Create(inner.Directory, onEnumerateFiles);

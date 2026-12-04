@@ -163,7 +163,7 @@ public class AsyncFileOperationsTests
             },
             onWriteAllText: p =>
             {
-                if (p.EndsWith(".annotator.json", StringComparison.Ordinal))
+                if (p.Contains("sample.annotator.json", StringComparison.Ordinal))
                 {
                     lock (writeThreadIds)
                     {

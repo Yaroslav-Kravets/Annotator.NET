@@ -18,12 +18,14 @@ internal class HookedFile : DispatchProxy
     private Action<string>? onRead;
     private Action<string>? onWrite;
     private Action<string, string>? onCopy;
+    private Action<string, string>? onMove;
 
     public static IFile Create(
         IFile inner,
         Action<string>? onRead = null,
         Action<string>? onWrite = null,
-        Action<string, string>? onCopy = null)
+        Action<string, string>? onCopy = null,
+        Action<string, string>? onMove = null)
     {
         ArgumentNullException.ThrowIfNull(inner);
         var proxy = Create<IFile, HookedFile>();
@@ -32,6 +34,7 @@ internal class HookedFile : DispatchProxy
         instance.onRead = onRead;
         instance.onWrite = onWrite;
         instance.onCopy = onCopy;
+        instance.onMove = onMove;
         return proxy;
     }
 
@@ -50,6 +53,10 @@ internal class HookedFile : DispatchProxy
         else if (targetMethod.Name == nameof(IFile.Copy) && args is [string src, string dst, ..])
         {
             this.onCopy?.Invoke(src, dst);
+        }
+        else if (targetMethod.Name == nameof(IFile.Move) && args is [string moveSrc, string moveDst, ..])
+        {
+            this.onMove?.Invoke(moveSrc, moveDst);
         }
 
         try

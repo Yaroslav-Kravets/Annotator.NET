@@ -31,7 +31,7 @@ public static class ProjectStore
         FileFormat.EnsureExtension(path, FileFormat.ProjectExtension);
         var json = JsonSerializer.Serialize(project, Options);
         cancellationToken.ThrowIfCancellationRequested();
-        AppIo.FileSystem.File.WriteAllText(path, json);
+        AppIo.WriteAllTextAtomic(path, json, cancellationToken);
     }
 
     public static (AnnotationProject Project, ValidationResult Validation) Load(
