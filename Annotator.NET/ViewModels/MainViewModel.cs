@@ -7,6 +7,7 @@
 namespace Annotator.NET.ViewModels;
 
 using System.Collections.ObjectModel;
+using System.IO.Abstractions;
 using Annotator.NET.Models;
 using Annotator.NET.Services;
 using Avalonia.Media.Imaging;
@@ -22,8 +23,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private IFileDialogService? dialogs;
     private IUserInteractionService? ui;
     private string? loadedBitmapPath;
+    private string? loadingBitmapPath;
     private string? imageLoadError;
     private AnnotationProject? pendingBeforeEdit;
+    private CancellationTokenSource? busyCts;
+    private CancellationTokenSource? imageLoadCts;
+    private long imageLoadVersion;
+    private Task currentImageLoadTask = Task.CompletedTask;
     private bool restoring;
     private bool disposed;
     private ImageRowViewModel? selectedRow;
@@ -52,6 +58,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             if (EqualityComparer<ImageRowViewModel?>.Default.Equals(this.selectedRow, value))
             {
+                return;
+            }
+
+            if (this.IsBusy)
+            {
+                this.OnPropertyChanged(nameof(this.SelectedRow));
                 return;
             }
 
@@ -89,6 +101,28 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private bool classesDirty;
     [ObservableProperty]
     private bool hasCurrentImage;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsNotBusy))]
+    [NotifyPropertyChangedFor(nameof(ShowProgressIndicator))]
+    [NotifyPropertyChangedFor(nameof(ShowIndeterminateProgress))]
+    private bool isBusy;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowIndeterminateProgress))]
+    private bool isBusyIndeterminate;
+    [ObservableProperty]
+    private double busyProgress;
+    [ObservableProperty]
+    private bool canCancelBusyOperation;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowProgressIndicator))]
+    [NotifyPropertyChangedFor(nameof(ShowIndeterminateProgress))]
+    private bool isLoadingImage;
+
+    public bool IsNotBusy => !this.IsBusy;
+
+    public bool ShowProgressIndicator => this.IsBusy || this.IsLoadingImage;
+
+    public bool ShowIndeterminateProgress => this.IsBusy ? this.IsBusyIndeterminate : this.IsLoadingImage;
 
     public void AttachServices(IFileDialogService dialogs, IUserInteractionService ui)
     {
@@ -113,18 +147,21 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         if (disposing)
         {
+            this.CancelPendingImageLoad();
+            this.busyCts?.Cancel();
             this.ClearCurrentBitmap();
         }
 
         this.disposed = true;
     }
 
+    internal Task WaitForImageLoadAsync() => this.currentImageLoadTask;
+
     private void HandleSelectedRowChanged()
     {
         this.SelectedAnnotation = null;
-        this.LoadCurrentImage();
         this.RefreshCurrentAnnotations();
-        this.UpdateStatus();
+        this.StartLoadCurrentImage();
         this.RemoveSelectedImageCommand.NotifyCanExecuteChanged();
     }
 
@@ -154,9 +191,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
         this.EditClassesCommand.NotifyCanExecuteChanged();
         this.AddClassCommand.NotifyCanExecuteChanged();
         this.DeleteSelectedAnnotationCommand.NotifyCanExecuteChanged();
+        this.CancelBusyOperationCommand.NotifyCanExecuteChanged();
     }
 
-    private bool CanLeaveImage() => this.AllowImageSwitch?.Invoke() != false;
+    private bool CanLeaveImage() => !this.IsBusy && this.AllowImageSwitch?.Invoke() != false;
 
     private bool WouldLeaveImage(ImageRowViewModel? value)
     {
@@ -206,6 +244,19 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     partial void OnClassesDirtyChanged(bool value) =>
         this.SaveClassesCommand.NotifyCanExecuteChanged();
+
+    partial void OnIsBusyChanged(bool value) =>
+        this.RefreshImageSwitchLock();
+
+    partial void OnCanCancelBusyOperationChanged(bool value) =>
+        this.CancelBusyOperationCommand.NotifyCanExecuteChanged();
+
+    [RelayCommand(CanExecute = nameof(CanCancelBusyOperation))]
+    private void CancelBusyOperation()
+    {
+        this.busyCts?.Cancel();
+        this.CanCancelBusyOperation = false;
+    }
 
     public void MarkProjectClean()
     {
@@ -401,7 +452,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand(CanExecute = nameof(CanLeaveImage))]
     private async Task OpenFilesAsync()
     {
-        if (this.dialogs is null)
+        if (!this.CanLeaveImage() || this.dialogs is null)
         {
             return;
         }
@@ -412,16 +463,28 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand(CanExecute = nameof(CanLeaveImage))]
     private async Task OpenFolderAsync()
     {
-        if (this.dialogs is null)
+        if (!this.CanLeaveImage() || this.dialogs is null)
         {
             return;
         }
 
         var folder = await this.dialogs.PickFolderAsync();
-        if (folder is not null)
+        if (folder is null)
         {
-            this.AddImages(ImageFileScanner.FromFolder(folder));
+            return;
         }
+
+        await this.RunFileOperationAsync("Could not open folder", "Open folder failed", "Open folder cancelled", async () =>
+        {
+            var (completed, files) = await this.RunBusyAsync(
+                "Scanning folder...",
+                cancellable: true,
+                (_, ct) => Task.Run(() => ImageFileScanner.FromFolder(folder, ct).ToList(), ct));
+            if (completed && files is not null)
+            {
+                this.AddImages(files);
+            }
+        });
     }
 
     [RelayCommand(CanExecute = nameof(CanRemoveSelectedImage))]
@@ -487,34 +550,42 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private async Task<bool> SaveProjectCoreAsync(bool forcePrompt = false)
     {
-        if (this.dialogs is null)
+        if (this.dialogs is null || this.IsBusy)
         {
             return false;
         }
 
         var saved = false;
-        await this.RunFileOperationAsync("Could not save project", "Save project failed", async () =>
+        await this.RunFileOperationAsync("Could not save project", "Save project failed", "Save project cancelled", async () =>
         {
-            this.Project.Classes = this.Classes.ToList();
+            string? targetPath;
             if (!forcePrompt && !string.IsNullOrWhiteSpace(this.ProjectFilePath))
             {
-                ProjectStore.Save(this.Project, this.ProjectFilePath);
-                this.StatusText = $"Saved {this.ProjectFilePath}";
-                this.MarkProjectClean();
-                saved = true;
-                return;
+                targetPath = this.ProjectFilePath;
+            }
+            else
+            {
+                var baseName = FileFormat.SuggestedBaseName(this.ProjectFilePath, "untitled", FileFormat.ProjectExtension);
+                targetPath = await this.dialogs.SaveProjectPathAsync(baseName, this.ProjectFilePath);
+                if (targetPath is null)
+                {
+                    return;
+                }
             }
 
-            var baseName = FileFormat.SuggestedBaseName(this.ProjectFilePath, "untitled", FileFormat.ProjectExtension);
-            var path = await this.dialogs.SaveProjectPathAsync(baseName, this.ProjectFilePath);
-            if (path is null)
+            this.Project.Classes = this.Classes.ToList();
+            var snapshot = ProjectStore.Clone(this.Project);
+            var (completed, _) = await this.RunBusyAsync(
+                "Saving project...",
+                cancellable: false,
+                (_, ct) => Task.Run(() => ProjectStore.Save(snapshot, targetPath, ct), ct));
+            if (!completed)
             {
                 return;
             }
 
-            ProjectStore.Save(this.Project, path);
-            this.ProjectFilePath = path;
-            this.StatusText = $"Saved {path}";
+            this.ProjectFilePath = targetPath;
+            this.StatusText = $"Saved {targetPath}";
             this.MarkProjectClean();
             saved = true;
         });
@@ -525,12 +596,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand(CanExecute = nameof(CanLeaveImage))]
     private async Task LoadProjectAsync()
     {
-        if (!this.CanLeaveImage())
-        {
-            return;
-        }
-
-        if (this.dialogs is null || this.ui is null)
+        if (!this.CanLeaveImage() || this.dialogs is null || this.ui is null)
         {
             return;
         }
@@ -546,9 +612,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        await this.RunFileOperationAsync("Could not load project", "Load project failed", async () =>
+        await this.RunFileOperationAsync("Could not load project", "Load project failed", "Load project cancelled", async () =>
         {
-            var (loaded, validation) = ProjectStore.Load(path);
+            var (completed, loadedResult) = await this.RunBusyAsync(
+                "Loading project...",
+                cancellable: true,
+                (progress, ct) => Task.Run(() => ProjectStore.Load(path, progress, ct), ct));
+            if (!completed)
+            {
+                return;
+            }
+
+            var (loaded, validation) = loadedResult;
             this.ApplyProject(loaded, markProjectDirty: false);
             this.ProjectFilePath = path;
             var msg = validation.Warnings.Count > 0
@@ -565,12 +640,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand(CanExecute = nameof(CanSaveClasses))]
     private async Task SaveClassesAsync()
     {
-        if (this.dialogs is null)
+        if (!this.CanSaveClasses() || this.dialogs is null)
         {
             return;
         }
 
-        await this.RunFileOperationAsync("Could not export classes", "Export classes failed", async () =>
+        await this.RunFileOperationAsync("Could not export classes", "Export classes failed", "Export classes cancelled", async () =>
         {
             this.Project.Classes = this.Classes.ToList();
             var baseName = FileFormat.SuggestedBaseName(this.ClassesFilePath, "untitled", FileFormat.ClassesExtension);
@@ -580,7 +655,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 return;
             }
 
-            ClassStore.Save(this.Classes, path);
+            var snapshot = this.Classes
+                .Select(c => new LabelClass { Id = c.Id, Name = c.Name, ColorArgb = c.ColorArgb })
+                .ToList();
+            var (completed, _) = await this.RunBusyAsync(
+                "Exporting classes...",
+                cancellable: false,
+                (_, ct) => Task.Run(() => ClassStore.Save(snapshot, path, ct), ct));
+            if (!completed)
+            {
+                return;
+            }
+
             this.ClassesFilePath = path;
             this.StatusText = $"Exported classes to {path}";
             this.MarkClassesClean();
@@ -590,12 +676,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand(CanExecute = nameof(CanLoadClasses))]
     private async Task LoadClassesAsync()
     {
-        if (!this.CanLoadClasses())
-        {
-            return;
-        }
-
-        if (this.dialogs is null || this.ui is null)
+        if (!this.CanLoadClasses() || this.dialogs is null || this.ui is null)
         {
             return;
         }
@@ -606,14 +687,25 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        await this.RunFileOperationAsync("Could not import classes", "Import classes failed", async () =>
+        var previousStatus = this.StatusText;
+        await this.RunFileOperationAsync("Could not import classes", "Import classes failed", "Import classes cancelled", async () =>
         {
-            var (file, validation) = ClassStore.Load(path);
+            var (completed, loadedResult) = await this.RunBusyAsync(
+                "Importing classes...",
+                cancellable: true,
+                (_, ct) => Task.Run(() => ClassStore.Load(path, ct), ct));
+            if (!completed)
+            {
+                return;
+            }
+
+            var (file, validation) = loadedResult;
             var choice = await this.ui.ConfirmClassImportAsync(
                 "Import classes",
                 "How would you like to apply the imported classes? Replace removes existing classes; Merge updates matching IDs and adds new ones.");
             if (choice == ClassImportChoice.Cancel)
             {
+                this.StatusText = previousStatus;
                 return;
             }
 
@@ -653,59 +745,76 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand(CanExecute = nameof(CanExportYolo))]
     private async Task ExportYoloAsync()
     {
-        if (this.dialogs is null || this.ui is null)
+        if (!this.CanExportYolo() || this.dialogs is null || this.ui is null)
         {
             return;
         }
 
-        var missing = YoloExporter.FindMissingImages(this.Project);
-        var skipMissing = false;
-        if (missing.Count > 0)
+        var previousStatus = this.StatusText;
+        await this.RunFileOperationAsync("Could not export YOLO dataset", "YOLO export failed", "YOLO export cancelled", async () =>
         {
-            var missingItems = missing
-                .Select(i => string.IsNullOrWhiteSpace(i.AbsolutePath) ? "(empty path)" : i.AbsolutePath)
-                .ToList();
-            var proceed = await this.ui.ConfirmWithListAsync(
-                "Missing images — YOLO export",
-                $"{missing.Count} of {this.Project.Images.Count} image(s) are missing on disk and cannot be exported. Continue exporting without them, or cancel?",
-                missingItems,
-                confirmLabel: "Continue without missing",
-                cancelLabel: "Cancel export");
-            if (!proceed)
+            this.Project.Classes = this.Classes.ToList();
+            var checkSnapshot = ProjectStore.Clone(this.Project);
+            var (checkCompleted, missing) = await this.RunBusyAsync(
+                "Checking images...",
+                cancellable: true,
+                (progress, ct) => Task.Run(() => YoloExporter.FindMissingImages(checkSnapshot, progress, ct), ct));
+            if (!checkCompleted || missing is null)
             {
-                this.StatusText = $"YOLO export cancelled ({missing.Count} missing)";
                 return;
             }
 
-            skipMissing = true;
-        }
+            var skipMissing = false;
+            if (missing.Count > 0)
+            {
+                var missingItems = missing
+                    .Select(i => string.IsNullOrWhiteSpace(i.AbsolutePath) ? "(empty path)" : i.AbsolutePath)
+                    .ToList();
+                var proceed = await this.ui.ConfirmWithListAsync(
+                    "Missing images — YOLO export",
+                    $"{missing.Count} of {this.Project.Images.Count} image(s) are missing on disk and cannot be exported. Continue exporting without them, or cancel?",
+                    missingItems,
+                    confirmLabel: "Continue without missing",
+                    cancelLabel: "Cancel export");
+                if (!proceed)
+                {
+                    this.StatusText = $"YOLO export cancelled ({missing.Count} missing)";
+                    return;
+                }
 
-        var folder = await this.dialogs.PickExportFolderAsync();
-        if (folder is null)
-        {
-            return;
-        }
+                skipMissing = true;
+            }
 
-        await this.RunFileOperationAsync("Could not export YOLO dataset", "YOLO export failed", () =>
-        {
+            var folder = await this.dialogs.PickExportFolderAsync();
+            if (folder is null)
+            {
+                this.StatusText = previousStatus;
+                return;
+            }
+
             this.Project.Classes = this.Classes.ToList();
-            YoloExporter.Export(this.Project, folder, skipMissingImages: skipMissing);
+            var exportSnapshot = ProjectStore.Clone(this.Project);
+            var (exportCompleted, _) = await this.RunBusyAsync(
+                "Exporting YOLO dataset...",
+                cancellable: true,
+                (progress, ct) => Task.Run(
+                    () => YoloExporter.Export(exportSnapshot, folder, skipMissingImages: skipMissing, progress, ct),
+                    ct));
+            if (!exportCompleted)
+            {
+                return;
+            }
+
             this.StatusText = skipMissing
                 ? $"Exported YOLO dataset to {folder} (skipped {missing.Count} missing)"
                 : $"Exported YOLO dataset to {folder}";
-            return Task.CompletedTask;
         });
     }
 
     [RelayCommand(CanExecute = nameof(CanLeaveImage))]
     private async Task ImportYoloAsync()
     {
-        if (!this.CanLeaveImage())
-        {
-            return;
-        }
-
-        if (this.dialogs is null || this.ui is null)
+        if (!this.CanLeaveImage() || this.dialogs is null || this.ui is null)
         {
             return;
         }
@@ -716,9 +825,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        await this.RunFileOperationAsync("Could not import YOLO dataset", "YOLO import failed", async () =>
+        await this.RunFileOperationAsync("Could not import YOLO dataset", "YOLO import failed", "YOLO import cancelled", async () =>
         {
-            var (imported, validation) = YoloImporter.ImportFromDataYaml(yaml);
+            var (completed, importResult) = await this.RunBusyAsync(
+                "Importing YOLO dataset...",
+                cancellable: true,
+                (progress, ct) => Task.Run(() => YoloImporter.ImportFromDataYaml(yaml, progress, ct), ct));
+            if (!completed)
+            {
+                return;
+            }
+
+            var (imported, validation) = importResult;
             var pathBefore = this.ProjectFilePath;
             if (this.Edit(() => this.CopyProject(imported)))
             {
@@ -736,11 +854,93 @@ public partial class MainViewModel : ObservableObject, IDisposable
         });
     }
 
-    private async Task RunFileOperationAsync(string errorTitle, string failureStatus, Func<Task> operation)
+    private async Task<(bool Completed, bool Unused)> RunBusyAsync(
+        string initialStatus,
+        bool cancellable,
+        Func<IProgress<OperationProgress>, CancellationToken, Task> operation)
+    {
+        return await this.RunBusyAsync(
+            initialStatus,
+            cancellable,
+            async (progress, ct) =>
+            {
+                await operation(progress, ct);
+                return true;
+            });
+    }
+
+    private async Task<(bool Completed, T? Result)> RunBusyAsync<T>(
+        string initialStatus,
+        bool cancellable,
+        Func<IProgress<OperationProgress>, CancellationToken, Task<T>> operation)
+    {
+        if (this.IsBusy)
+        {
+            return (false, default);
+        }
+
+        using var cts = new CancellationTokenSource();
+        this.busyCts = cts;
+        this.IsBusy = true;
+        this.IsBusyIndeterminate = true;
+        this.BusyProgress = 0;
+        this.CanCancelBusyOperation = cancellable;
+        this.StatusText = initialStatus;
+
+        var finished = 0;
+        var rawProgress = new Progress<OperationProgress>(p =>
+        {
+            if (Volatile.Read(ref finished) != 0)
+            {
+                return;
+            }
+
+            if (p.Total > 0)
+            {
+                this.IsBusyIndeterminate = false;
+                this.BusyProgress = p.Percentage;
+            }
+            else
+            {
+                this.IsBusyIndeterminate = true;
+            }
+
+            if (!string.IsNullOrWhiteSpace(p.Message))
+            {
+                this.StatusText = p.Message;
+            }
+        });
+        var progress = new ThrottledProgress(rawProgress);
+
+        try
+        {
+            var result = await operation(progress, cts.Token);
+            return (true, result);
+        }
+        finally
+        {
+            Volatile.Write(ref finished, 1);
+            this.busyCts = null;
+            this.CanCancelBusyOperation = false;
+            this.IsBusyIndeterminate = false;
+            this.BusyProgress = 0;
+            this.IsBusy = false;
+        }
+    }
+
+    private async Task RunFileOperationAsync(
+        string errorTitle,
+        string failureStatus,
+        string cancelledStatus,
+        Func<Task> operation)
     {
         try
         {
             await operation();
+        }
+        catch (OperationCanceledException)
+        {
+            this.StatusText = cancelledStatus;
         }
         catch (ProjectValidationException ex)
         {
@@ -1027,30 +1227,111 @@ public partial class MainViewModel : ObservableObject, IDisposable
         this.NotifyImageCountCommands();
     }
 
-    private void LoadCurrentImage()
+    private void StartLoadCurrentImage()
     {
-        var fs = AppIo.FileSystem;
         var path = this.SelectedRow?.Item.AbsolutePath;
         if (this.CurrentBitmap is not null
             && path is not null
-            && fs.File.Exists(path)
             && string.Equals(path, this.loadedBitmapPath, PathComparison))
         {
             this.imageLoadError = null;
+            this.UpdateStatus();
             return;
         }
 
+        if (this.IsLoadingImage
+            && path is not null
+            && string.Equals(path, this.loadingBitmapPath, PathComparison))
+        {
+            this.UpdateStatus();
+            return;
+        }
+
+        this.CancelPendingImageLoad();
         this.ClearCurrentBitmap();
         if (path is null)
         {
+            this.UpdateStatus();
             return;
         }
 
+        var version = ++this.imageLoadVersion;
+        var cts = new CancellationTokenSource();
+        this.imageLoadCts = cts;
+        this.loadingBitmapPath = path;
+        this.IsLoadingImage = true;
+        this.UpdateStatus();
+        var loadingStatus = this.StatusText;
+        this.currentImageLoadTask = this.LoadCurrentImageCoreAsync(path, version, cts, loadingStatus);
+    }
+
+    private async Task LoadCurrentImageCoreAsync(
+        string path,
+        long version,
+        CancellationTokenSource cts,
+        string loadingStatus)
+    {
+        var fs = AppIo.FileSystem;
         var fileName = fs.Path.GetFileName(path);
+        var decodeBitmap = this.DecodeBitmap;
+        ImageLoadOutcome outcome;
+        try
+        {
+            outcome = await Task.Run(
+                () => TryLoadBitmap(fs, path, fileName, decodeBitmap, cts.Token),
+                cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        finally
+        {
+            if (ReferenceEquals(this.imageLoadCts, cts))
+            {
+                this.imageLoadCts = null;
+            }
+
+            cts.Dispose();
+        }
+
+        if (this.disposed || version != this.imageLoadVersion)
+        {
+            outcome.Bitmap?.Dispose();
+            return;
+        }
+
+        this.IsLoadingImage = false;
+        this.loadingBitmapPath = null;
+
+        if (outcome.Bitmap is not null)
+        {
+            this.CurrentBitmap = outcome.Bitmap;
+            this.loadedBitmapPath = path;
+            this.HasCurrentImage = true;
+            if (string.Equals(this.StatusText, loadingStatus, StringComparison.Ordinal))
+            {
+                this.UpdateStatus();
+            }
+        }
+        else
+        {
+            this.imageLoadError = outcome.ErrorMessage;
+            this.UpdateStatus();
+        }
+    }
+
+    private static ImageLoadOutcome TryLoadBitmap(
+        IFileSystem fs,
+        string path,
+        string fileName,
+        Func<Stream, Bitmap> decodeBitmap,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
         if (!fs.File.Exists(path))
         {
-            this.imageLoadError = $"Warning: image file not found ({fileName})";
-            return;
+            return new ImageLoadOutcome(null, $"Warning: image file not found ({fileName})");
         }
 
         try
@@ -1061,9 +1342,19 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 throw new InvalidDataException("Image file is empty.");
             }
 
-            this.CurrentBitmap = this.DecodeBitmap(stream);
-            this.loadedBitmapPath = path;
-            this.HasCurrentImage = true;
+            cancellationToken.ThrowIfCancellationRequested();
+            var bitmap = decodeBitmap(stream);
+            if (cancellationToken.IsCancellationRequested)
+            {
+                bitmap.Dispose();
+                return new ImageLoadOutcome(null, null);
+            }
+
+            return new ImageLoadOutcome(bitmap, null);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex) when (ex is IOException
             or UnauthorizedAccessException
@@ -1072,9 +1363,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
             or ArgumentException
             or NotSupportedException)
         {
-            this.ClearCurrentBitmap();
-            this.imageLoadError = $"Warning: could not load \"{fileName}\" ({ex.Message})";
+            return new ImageLoadOutcome(null, $"Warning: could not load \"{fileName}\" ({ex.Message})");
         }
+    }
+
+    private void CancelPendingImageLoad()
+    {
+        this.imageLoadVersion++;
+        this.loadingBitmapPath = null;
+        this.IsLoadingImage = false;
+        var cts = this.imageLoadCts;
+        this.imageLoadCts = null;
+        cts?.Cancel();
     }
 
     private void ClearCurrentBitmap()
@@ -1113,6 +1413,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
 
         var idx = this.SelectedRow is null ? 0 : this.ImageRows.IndexOf(this.SelectedRow) + 1;
+        if (this.IsLoadingImage && this.loadingBitmapPath is not null)
+        {
+            var loadingName = AppIo.FileSystem.Path.GetFileName(this.loadingBitmapPath);
+            this.StatusText = $"{idx} / {this.ImageRows.Count} — Loading {loadingName}...";
+            return;
+        }
+
         this.StatusText = this.imageLoadError is null
             ? $"{idx} / {this.ImageRows.Count}"
             : $"{idx} / {this.ImageRows.Count} — {this.imageLoadError}";
@@ -1135,4 +1442,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
             this.SelectedClassId = this.Classes[0].Id;
         }
     }
+
+    private sealed record ImageLoadOutcome(Bitmap? Bitmap, string? ErrorMessage);
 }

@@ -12,10 +12,14 @@ public static class ProjectValidator
 {
     private const double BoundsEpsilon = 1e-9;
 
-    public static ValidationResult Validate(AnnotationProject project)
+    public static ValidationResult Validate(
+        AnnotationProject project,
+        IProgress<OperationProgress>? progress = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(project);
 
+        cancellationToken.ThrowIfCancellationRequested();
         var result = new ValidationResult();
         if (project.Version != FileFormat.SupportedVersion)
         {
@@ -38,6 +42,12 @@ public static class ProjectValidator
 
         for (var i = 0; i < project.Images.Count; i++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            progress?.Report(new OperationProgress(
+                i + 1,
+                project.Images.Count,
+                $"Validating images ({i + 1} / {project.Images.Count})..."));
+
             var img = project.Images[i];
             if (img is null)
             {

@@ -99,9 +99,10 @@ public class FileCommandErrorHandlingTests
         fs.File.WriteAllBytes(sourceImage, TinyPng);
 
         var ui = new StubUserInteractionService();
-        var vm = new MainViewModel();
+        using var vm = new MainViewModel();
         vm.AttachServices(new StubFileDialogService { ExportFolderPath = exportRoot }, ui);
         vm.AddImages([sourceImage]);
+        await vm.WaitForImageLoadAsync();
 
         await vm.ExportYoloCommand.ExecuteAsync(null);
 
@@ -121,9 +122,10 @@ public class FileCommandErrorHandlingTests
         fs.File.WriteAllBytes(existingImage, TinyPng);
 
         var ui = new StubUserInteractionService { ConfirmResult = false };
-        var vm = new MainViewModel();
+        using var vm = new MainViewModel();
         vm.AttachServices(new StubFileDialogService { ExportFolderPath = exportRoot }, ui);
         vm.AddImages([existingImage, missingImage]);
+        await vm.WaitForImageLoadAsync();
 
         await vm.ExportYoloCommand.ExecuteAsync(null);
 
@@ -150,9 +152,10 @@ public class FileCommandErrorHandlingTests
         fs.File.WriteAllBytes(existingImage, TinyPng);
 
         var ui = new StubUserInteractionService { ConfirmResult = true };
-        var vm = new MainViewModel();
+        using var vm = new MainViewModel();
         vm.AttachServices(new StubFileDialogService { ExportFolderPath = exportRoot }, ui);
         vm.AddImages([existingImage, missing1, missing2]);
+        await vm.WaitForImageLoadAsync();
 
         await vm.ExportYoloCommand.ExecuteAsync(null);
 
@@ -237,9 +240,10 @@ public class FileCommandErrorHandlingTests
         fs.File.WriteAllBytes(sourceImage, TinyPng);
 
         var ui = new StubUserInteractionService();
-        var vm = new MainViewModel();
+        using var vm = new MainViewModel();
         vm.AttachServices(new StubFileDialogService { ExportFolderPath = exportRoot }, ui);
         vm.AddImages([sourceImage]);
+        await vm.WaitForImageLoadAsync();
 
         await vm.ExportYoloCommand.ExecuteAsync(null);
 

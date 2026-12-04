@@ -61,12 +61,13 @@ public class CommandAvailabilityTests
     }
 
     [AvaloniaFact]
-    public void Images_enable_export_and_selection_gates_delete()
+    public async Task Images_enable_export_and_selection_gates_delete()
     {
         using var scope = new AppIoTestScope();
         var path = WriteFakePng(scope.FileSystem);
-        var vm = new MainViewModel();
+        using var vm = new MainViewModel();
         vm.AddImages(new[] { path });
+        await vm.WaitForImageLoadAsync();
 
         Assert.True(vm.ExportYoloCommand.CanExecute(null));
         Assert.True(vm.HasCurrentImage);
@@ -78,6 +79,7 @@ public class CommandAvailabilityTests
         Assert.True(vm.DeleteSelectedAnnotationCommand.CanExecute(null));
 
         vm.SelectedRow = null;
+        await vm.WaitForImageLoadAsync();
         Assert.False(vm.DeleteSelectedAnnotationCommand.CanExecute(null));
     }
 
@@ -86,10 +88,11 @@ public class CommandAvailabilityTests
     {
         using var scope = new AppIoTestScope();
         var path = WriteFakePng(scope.FileSystem);
-        var vm = new MainViewModel();
+        using var vm = new MainViewModel();
         vm.AttachServices(new StubFileDialogService(), new StubUserInteractionService { ConfirmResult = true });
         vm.AddClassCommand.Execute(null);
         vm.AddImages(new[] { path });
+        await vm.WaitForImageLoadAsync();
         Assert.True(vm.LoadClassesCommand.CanExecute(null));
 
         vm.CommitAnnotation(new Annotation
@@ -113,10 +116,11 @@ public class CommandAvailabilityTests
         using var scope = new AppIoTestScope();
         var path = WriteFakePng(scope.FileSystem);
         var projectPath = InMemoryFileSystem.PreparePath(scope.FileSystem, "projects", $"cmd-avail-{Guid.NewGuid():N}.annotator.json");
-        var vm = new MainViewModel();
+        using var vm = new MainViewModel();
         var dialogs = new StubFileDialogService();
         vm.AttachServices(dialogs, new StubUserInteractionService());
         vm.AddImages(new[] { path });
+        await vm.WaitForImageLoadAsync();
         vm.ProjectFilePath = projectPath;
 
         await vm.SaveProjectCommand.ExecuteAsync(null);
@@ -127,14 +131,15 @@ public class CommandAvailabilityTests
     }
 
     [AvaloniaFact]
-    public void Remove_image_disabled_without_selection_and_requires_confirm()
+    public async Task Remove_image_disabled_without_selection_and_requires_confirm()
     {
         using var scope = new AppIoTestScope();
-        var vm = new MainViewModel();
+        using var vm = new MainViewModel();
         Assert.False(vm.RemoveSelectedImageCommand.CanExecute(null));
 
         var path = WriteFakePng(scope.FileSystem);
         vm.AddImages(new[] { path });
+        await vm.WaitForImageLoadAsync();
         Assert.True(vm.RemoveSelectedImageCommand.CanExecute(null));
     }
 
@@ -143,9 +148,10 @@ public class CommandAvailabilityTests
     {
         using var scope = new AppIoTestScope();
         var path = WriteFakePng(scope.FileSystem);
-        var vm = new MainViewModel();
+        using var vm = new MainViewModel();
         vm.AttachServices(new StubFileDialogService(), new StubUserInteractionService { ConfirmResult = false });
         vm.AddImages(new[] { path });
+        await vm.WaitForImageLoadAsync();
 
         await vm.RemoveSelectedImageCommand.ExecuteAsync(null);
 
@@ -157,12 +163,14 @@ public class CommandAvailabilityTests
     {
         using var scope = new AppIoTestScope();
         var path = WriteFakePng(scope.FileSystem);
-        var vm = new MainViewModel();
+        using var vm = new MainViewModel();
         vm.AttachServices(new StubFileDialogService(), new StubUserInteractionService { ConfirmResult = true });
         vm.AddImages(new[] { path });
+        await vm.WaitForImageLoadAsync();
         vm.MarkProjectClean();
 
         await vm.RemoveSelectedImageCommand.ExecuteAsync(null);
+        await vm.WaitForImageLoadAsync();
 
         Assert.Empty(vm.ImageRows);
         Assert.False(vm.ExportYoloCommand.CanExecute(null));
@@ -171,12 +179,13 @@ public class CommandAvailabilityTests
     }
 
     [AvaloniaFact]
-    public void Previous_next_disabled_with_single_image()
+    public async Task Previous_next_disabled_with_single_image()
     {
         using var scope = new AppIoTestScope();
         var path = WriteFakePng(scope.FileSystem);
-        var vm = new MainViewModel();
+        using var vm = new MainViewModel();
         vm.AddImages(new[] { path });
+        await vm.WaitForImageLoadAsync();
 
         Assert.False(vm.PreviousImageCommand.CanExecute(null));
         Assert.False(vm.NextImageCommand.CanExecute(null));

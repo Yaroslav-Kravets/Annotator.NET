@@ -13,14 +13,25 @@ using YamlDotNet.Serialization.NamingConventions;
 
 public static class YoloExporter
 {
-    public static IReadOnlyList<ImageItem> FindMissingImages(AnnotationProject project)
+    public static IReadOnlyList<ImageItem> FindMissingImages(
+        AnnotationProject project,
+        IProgress<OperationProgress>? progress = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(project);
 
+        cancellationToken.ThrowIfCancellationRequested();
         var fs = AppIo.FileSystem;
         var missing = new List<ImageItem>();
-        foreach (var image in project.Images)
+        for (var i = 0; i < project.Images.Count; i++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            progress?.Report(new OperationProgress(
+                i + 1,
+                project.Images.Count,
+                $"Checking images ({i + 1} / {project.Images.Count})..."));
+
+            var image = project.Images[i];
             if (IsMissingImage(fs, image))
             {
                 missing.Add(image);
@@ -30,21 +41,50 @@ public static class YoloExporter
         return missing;
     }
 
-    public static void Export(AnnotationProject project, string rootFolder, bool skipMissingImages = false)
+    public static void Export(
+        AnnotationProject project,
+        string rootFolder,
+        bool skipMissingImages = false,
+        IProgress<OperationProgress>? progress = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(project);
         ArgumentException.ThrowIfNullOrWhiteSpace(rootFolder);
 
+        cancellationToken.ThrowIfCancellationRequested();
         var fs = AppIo.FileSystem;
         var detectRoot = fs.Path.Combine(rootFolder, "detect");
         var segmentRoot = fs.Path.Combine(rootFolder, "segment");
-        var entries = BuildExportPlan(fs, project.Images, detectRoot, segmentRoot, skipMissingImages);
+        var entries = BuildExportPlan(fs, project.Images, detectRoot, segmentRoot, skipMissingImages, cancellationToken);
         var classMap = BuildClassExportMap(project.Classes, entries);
         EnsureTargetDirectoriesDoNotExist(fs, detectRoot, segmentRoot);
 
         fs.Directory.CreateDirectory(rootFolder);
-        ExportDataset(entries, classMap, detectRoot, detect: true);
-        ExportDataset(entries, classMap, segmentRoot, detect: false);
+        var totalSteps = entries.Count * 2;
+        var completed = 0;
+        var createdDetect = false;
+        var createdSegment = false;
+        try
+        {
+            createdDetect = true;
+            ExportDataset(entries, classMap, detectRoot, detect: true, totalSteps, ref completed, progress, cancellationToken);
+            createdSegment = true;
+            ExportDataset(entries, classMap, segmentRoot, detect: false, totalSteps, ref completed, progress, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            if (createdDetect)
+            {
+                TryDeleteDirectory(fs, detectRoot);
+            }
+
+            if (createdSegment)
+            {
+                TryDeleteDirectory(fs, segmentRoot);
+            }
+
+            throw;
+        }
     }
 
     private static void EnsureTargetDirectoriesDoNotExist(IFileSystem fs, string detectRoot, string segmentRoot)
@@ -68,7 +108,8 @@ public static class YoloExporter
         IReadOnlyList<ImageItem> images,
         string detectRoot,
         string segmentRoot,
-        bool skipMissingImages)
+        bool skipMissingImages,
+        CancellationToken cancellationToken)
     {
         var entries = new List<ExportEntry>();
         var missing = new List<ImageItem>();
@@ -79,6 +120,7 @@ public static class YoloExporter
 
         foreach (var image in images)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (IsMissingImage(fs, image))
             {
                 if (!skipMissingImages)
@@ -179,7 +221,11 @@ public static class YoloExporter
         IReadOnlyList<ExportEntry> entries,
         ClassExportMap classMap,
         string datasetRoot,
-        bool detect)
+        bool detect,
+        int totalSteps,
+        ref int completed,
+        IProgress<OperationProgress>? progress,
+        CancellationToken cancellationToken)
     {
         var fs = AppIo.FileSystem;
         var destImageDir = fs.Path.Combine(datasetRoot, "images", "train");
@@ -187,17 +233,41 @@ public static class YoloExporter
         fs.Directory.CreateDirectory(destImageDir);
         fs.Directory.CreateDirectory(labelDir);
 
+        var datasetLabel = detect ? "detect" : "segment";
         foreach (var entry in entries)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var destImage = fs.Path.Combine(destImageDir, entry.DestImageFileName);
             CopyImage(entry.Image.AbsolutePath, destImage);
 
             var labelPath = fs.Path.Combine(labelDir, entry.LabelStem + ".txt");
             var lines = BuildLabelLines(entry.Image, classMap.ClassIdToExportIndex, detect);
             fs.File.WriteAllLines(labelPath, lines);
+
+            completed++;
+            progress?.Report(new OperationProgress(
+                completed,
+                totalSteps,
+                $"Exporting YOLO ({datasetLabel}: {completed} / {totalSteps})..."));
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         WriteDataYaml(datasetRoot, classMap.ExportNames);
+    }
+
+    private static void TryDeleteDirectory(IFileSystem fs, string path)
+    {
+        try
+        {
+            if (fs.Directory.Exists(path))
+            {
+                fs.Directory.Delete(path, recursive: true);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Best-effort cleanup of a newly created partial export directory.
+        }
     }
 
     private static List<string> BuildLabelLines(

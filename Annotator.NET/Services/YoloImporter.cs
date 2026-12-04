@@ -14,10 +14,14 @@ using YamlDotNet.RepresentationModel;
 
 public static class YoloImporter
 {
-    public static (AnnotationProject Project, ValidationResult Validation) ImportFromDataYaml(string dataYamlPath)
+    public static (AnnotationProject Project, ValidationResult Validation) ImportFromDataYaml(
+        string dataYamlPath,
+        IProgress<OperationProgress>? progress = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dataYamlPath);
 
+        cancellationToken.ThrowIfCancellationRequested();
         var fs = AppIo.FileSystem;
         var fullYamlPath = fs.Path.GetFullPath(dataYamlPath);
         if (!fs.File.Exists(fullYamlPath))
@@ -25,7 +29,7 @@ public static class YoloImporter
             throw Fail($"File not found: {dataYamlPath}");
         }
 
-        var root = LoadYamlRoot(fs, fullYamlPath);
+        var root = LoadYamlRoot(fs, fullYamlPath, cancellationToken);
         var yamlDir = fs.Path.GetDirectoryName(fullYamlPath)
                       ?? throw new InvalidOperationException("Invalid data.yaml path.");
         var datasetRoot = ResolveDatasetRoot(fs, yamlDir, root);
@@ -36,9 +40,28 @@ public static class YoloImporter
         var knownClassIds = classes.Select(c => c.Id).ToHashSet();
         var pathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
         var seenImages = new HashSet<string>(pathComparer);
+        var imagePaths = new List<string>();
 
-        ImportSplit(fs, datasetRoot, "train", GetNode(root, "train"), project, knownClassIds, seenImages, validation);
-        ImportSplit(fs, datasetRoot, "val", GetNode(root, "val"), project, knownClassIds, seenImages, validation);
+        CollectSplitImagePaths(fs, datasetRoot, "train", GetNode(root, "train"), seenImages, imagePaths, validation, cancellationToken);
+        CollectSplitImagePaths(fs, datasetRoot, "val", GetNode(root, "val"), seenImages, imagePaths, validation, cancellationToken);
+
+        for (var i = 0; i < imagePaths.Count; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var fullImagePath = imagePaths[i];
+            var item = new ImageItem { AbsolutePath = fullImagePath };
+            var labelPath = LabelPathForImage(fs, datasetRoot, fullImagePath);
+            if (fs.File.Exists(labelPath))
+            {
+                ReadLabelsForImage(fs, labelPath, item, knownClassIds, validation, cancellationToken);
+            }
+
+            project.Images.Add(item);
+            progress?.Report(new OperationProgress(
+                i + 1,
+                imagePaths.Count,
+                $"Importing YOLO dataset ({i + 1} / {imagePaths.Count})..."));
+        }
 
         if (project.Images.Count == 0)
         {
@@ -56,10 +79,11 @@ public static class YoloImporter
         return new ProjectValidationException(vr);
     }
 
-    private static YamlMappingNode LoadYamlRoot(IFileSystem fs, string fullYamlPath)
+    private static YamlMappingNode LoadYamlRoot(IFileSystem fs, string fullYamlPath, CancellationToken cancellationToken)
     {
         try
         {
+            cancellationToken.ThrowIfCancellationRequested();
             using var stream = fs.File.OpenRead(fullYamlPath);
             using var reader = new StreamReader(stream);
             var yaml = new YamlStream();
@@ -169,36 +193,28 @@ public static class YoloImporter
         return result.OrderBy(c => c.Id).ToList();
     }
 
-    private static void ImportSplit(
+    private static void CollectSplitImagePaths(
         IFileSystem fs,
         string datasetRoot,
         string splitName,
         YamlNode? spec,
-        AnnotationProject project,
-        HashSet<int> knownClassIds,
         HashSet<string> seenImages,
-        ValidationResult validation)
+        List<string> collectedPaths,
+        ValidationResult validation,
+        CancellationToken cancellationToken)
     {
         if (spec is null)
         {
             return;
         }
 
-        foreach (var fullImagePath in ResolveImagePaths(fs, datasetRoot, splitName, spec, validation))
+        foreach (var fullImagePath in ResolveImagePaths(fs, datasetRoot, splitName, spec, validation, cancellationToken))
         {
-            if (!seenImages.Add(fullImagePath))
+            cancellationToken.ThrowIfCancellationRequested();
+            if (seenImages.Add(fullImagePath))
             {
-                continue;
+                collectedPaths.Add(fullImagePath);
             }
-
-            var item = new ImageItem { AbsolutePath = fullImagePath };
-            var labelPath = LabelPathForImage(fs, datasetRoot, fullImagePath);
-            if (fs.File.Exists(labelPath))
-            {
-                ReadLabelsForImage(fs, labelPath, item, knownClassIds, validation);
-            }
-
-            project.Images.Add(item);
         }
     }
 
@@ -207,8 +223,10 @@ public static class YoloImporter
         string labelPath,
         ImageItem item,
         HashSet<int> knownClassIds,
-        ValidationResult validation)
+        ValidationResult validation,
+        CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var labelFileName = fs.Path.GetFileName(labelPath);
         string[] lines;
         try
@@ -223,6 +241,7 @@ public static class YoloImporter
 
         for (var i = 0; i < lines.Length; i++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var trimmed = lines[i].Trim();
             if (string.IsNullOrEmpty(trimmed))
             {
@@ -250,8 +269,10 @@ public static class YoloImporter
         string datasetRoot,
         string splitName,
         YamlNode spec,
-        ValidationResult validation)
+        ValidationResult validation,
+        CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (spec is YamlScalarNode scalar)
         {
             var value = scalar.Value?.Trim() ?? string.Empty;
@@ -262,7 +283,7 @@ public static class YoloImporter
 
             if (value.EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
             {
-                return ResolveImageListFile(fs, datasetRoot, splitName, value, validation);
+                return ResolveImageListFile(fs, datasetRoot, splitName, value, validation, cancellationToken);
             }
 
             var dir = fs.Path.IsPathRooted(value) ? value : fs.Path.Combine(datasetRoot, value);
@@ -272,8 +293,9 @@ public static class YoloImporter
             }
 
             var validImages = new List<string>();
-            foreach (var file in ImageFileScanner.FromFolder(dir))
+            foreach (var file in ImageFileScanner.FromFolder(dir, cancellationToken))
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (fs.FileInfo.New(file).Length == 0)
                 {
                     validation.AddWarning($"{fs.Path.GetFileName(file)}: skipped empty image file.");
@@ -291,7 +313,7 @@ public static class YoloImporter
             var results = new List<string>();
             foreach (var child in list.Children)
             {
-                results.AddRange(ResolveImagePaths(fs, datasetRoot, splitName, child, validation));
+                results.AddRange(ResolveImagePaths(fs, datasetRoot, splitName, child, validation, cancellationToken));
             }
 
             return results;
@@ -305,8 +327,10 @@ public static class YoloImporter
         string datasetRoot,
         string splitName,
         string value,
-        ValidationResult validation)
+        ValidationResult validation,
+        CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var listFile = fs.Path.IsPathRooted(value) ? value : fs.Path.Combine(datasetRoot, value);
         if (!fs.File.Exists(listFile))
         {
@@ -327,6 +351,7 @@ public static class YoloImporter
         var paths = new List<string>();
         for (var i = 0; i < lines.Length; i++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var trimmed = lines[i].Trim();
             if (string.IsNullOrEmpty(trimmed))
             {

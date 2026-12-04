@@ -19,10 +19,12 @@ public static class ImageFileScanner
         return Extensions.Contains(AppIo.FileSystem.Path.GetExtension(path));
     }
 
-    public static IEnumerable<string> FromFolder(string folderPath)
+    public static IEnumerable<string> FromFolder(
+        string folderPath,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(folderPath);
-        return EnumerateFolder(folderPath);
+        return EnumerateFolder(folderPath, cancellationToken);
     }
 
     public static IEnumerable<string> FromFiles(IEnumerable<string> paths)
@@ -31,8 +33,9 @@ public static class ImageFileScanner
         return EnumerateFiles(paths);
     }
 
-    private static IEnumerable<string> EnumerateFolder(string folderPath)
+    private static IEnumerable<string> EnumerateFolder(string folderPath, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var fs = AppIo.FileSystem;
         if (!fs.Directory.Exists(folderPath))
         {
@@ -41,6 +44,7 @@ public static class ImageFileScanner
 
         foreach (var file in fs.Directory.EnumerateFiles(folderPath))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (Extensions.Contains(fs.Path.GetExtension(file)))
             {
                 yield return fs.Path.GetFullPath(file);

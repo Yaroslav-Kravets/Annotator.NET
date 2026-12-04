@@ -26,11 +26,12 @@ public class UnsavedChangesGuardTests
         using var scope = new AppIoTestScope();
         var otherPath = SaveSampleProject(scope, "other.annotator.json", "otherClass");
         var ui = new StubUserInteractionService { UnsavedChangesResult = UnsavedChangesChoice.Cancel };
-        var vm = new MainViewModel();
+        using var vm = new MainViewModel();
         vm.AttachServices(new StubFileDialogService { LoadProjectPath = otherPath }, ui);
         vm.AddClassCommand.Execute(null);
 
         await vm.LoadProjectCommand.ExecuteAsync(null);
+        await vm.WaitForImageLoadAsync();
 
         Assert.Equal(1, ui.ConfirmUnsavedChangesCallCount);
         Assert.Equal("Load project", ui.LastUnsavedChangesTitle);
@@ -46,11 +47,12 @@ public class UnsavedChangesGuardTests
         using var scope = new AppIoTestScope();
         var otherPath = SaveSampleProject(scope, "other.annotator.json", "otherClass");
         var ui = new StubUserInteractionService { UnsavedChangesResult = UnsavedChangesChoice.Discard };
-        var vm = new MainViewModel();
+        using var vm = new MainViewModel();
         vm.AttachServices(new StubFileDialogService { LoadProjectPath = otherPath }, ui);
         vm.AddClassCommand.Execute(null);
 
         await vm.LoadProjectCommand.ExecuteAsync(null);
+        await vm.WaitForImageLoadAsync();
 
         Assert.Equal(1, ui.ConfirmUnsavedChangesCallCount);
         Assert.False(vm.IsDirty);
@@ -66,7 +68,7 @@ public class UnsavedChangesGuardTests
         var currentSavePath = InMemoryFileSystem.PreparePath(scope.FileSystem, "current.annotator.json");
         var otherPath = SaveSampleProject(scope, "other.annotator.json", "otherClass");
         var ui = new StubUserInteractionService { UnsavedChangesResult = UnsavedChangesChoice.Save };
-        var vm = new MainViewModel();
+        using var vm = new MainViewModel();
         vm.AttachServices(
             new StubFileDialogService
             {
@@ -77,6 +79,7 @@ public class UnsavedChangesGuardTests
         vm.AddClassCommand.Execute(null);
 
         await vm.LoadProjectCommand.ExecuteAsync(null);
+        await vm.WaitForImageLoadAsync();
 
         Assert.Equal(1, ui.ConfirmUnsavedChangesCallCount);
         Assert.True(scope.FileSystem.File.Exists(currentSavePath));
@@ -130,7 +133,7 @@ public class UnsavedChangesGuardTests
     }
 
     [AvaloniaFact]
-    public void MainWindow_closing_cancels_when_dirty_and_closes_when_discarded_or_saved()
+    public async Task MainWindow_closing_cancels_when_dirty_and_closes_when_discarded_or_saved()
     {
         using var scope = new AppIoTestScope();
         var savePath = InMemoryFileSystem.PreparePath(scope.FileSystem, "on-close.annotator.json");
@@ -139,7 +142,12 @@ public class UnsavedChangesGuardTests
         using var vm = new MainViewModel();
         var window = new MainWindow { DataContext = vm };
         var closed = false;
-        window.Closed += (_, _) => closed = true;
+        var closedTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        window.Closed += (_, _) =>
+        {
+            closed = true;
+            closedTcs.TrySetResult();
+        };
 
         window.Show();
         Dispatcher.UIThread.RunJobs();
@@ -156,6 +164,7 @@ public class UnsavedChangesGuardTests
 
         ui.UnsavedChangesResult = UnsavedChangesChoice.Save;
         window.Close();
+        await closedTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Dispatcher.UIThread.RunJobs();
 
         Assert.True(closed);

@@ -19,25 +19,36 @@ public static class ClassStore
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
-    public static void Save(IReadOnlyList<LabelClass> classes, string path)
+    public static void Save(
+        IReadOnlyList<LabelClass> classes,
+        string path,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(classes);
         ArgumentNullException.ThrowIfNull(path);
 
+        cancellationToken.ThrowIfCancellationRequested();
         FileFormat.EnsureExtension(path, FileFormat.ClassesExtension);
         var file = new ClassListFile { Classes = classes.ToList() };
-        AppIo.FileSystem.File.WriteAllText(path, JsonSerializer.Serialize(file, Options));
+        var json = JsonSerializer.Serialize(file, Options);
+        cancellationToken.ThrowIfCancellationRequested();
+        AppIo.FileSystem.File.WriteAllText(path, json);
     }
 
-    public static (ClassListFile File, ValidationResult Validation) Load(string path)
+    public static (ClassListFile File, ValidationResult Validation) Load(
+        string path,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(path);
 
+        cancellationToken.ThrowIfCancellationRequested();
         FileFormat.EnsureExtension(path, FileFormat.ClassesExtension);
         ClassListFile file;
         try
         {
-            file = JsonSerializer.Deserialize<ClassListFile>(AppIo.FileSystem.File.ReadAllText(path), Options)
+            var text = AppIo.FileSystem.File.ReadAllText(path);
+            cancellationToken.ThrowIfCancellationRequested();
+            file = JsonSerializer.Deserialize<ClassListFile>(text, Options)
                    ?? new ClassListFile();
         }
         catch (JsonException ex)

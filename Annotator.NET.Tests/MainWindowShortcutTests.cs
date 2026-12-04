@@ -24,12 +24,13 @@ public class MainWindowShortcutTests
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");
 
     [AvaloniaFact]
-    public void Ctrl_V_does_not_switch_tool_and_unmodified_V_switches_when_allowed()
+    public async Task Ctrl_V_does_not_switch_tool_and_unmodified_V_switches_when_allowed()
     {
         using var scope = new AppIoTestScope();
         var img = WriteFakePng(scope.FileSystem);
-        var vm = new MainViewModel();
+        using var vm = new MainViewModel();
         vm.AddImages([img]);
+        await vm.WaitForImageLoadAsync();
         var window = new MainWindow { DataContext = vm };
         window.Show();
         Dispatcher.UIThread.RunJobs();
@@ -49,12 +50,12 @@ public class MainWindowShortcutTests
     }
 
     [AvaloniaFact]
-    public void Ctrl_S_and_F1_respect_CanExecute_and_fire_once()
+    public async Task Ctrl_S_and_F1_respect_CanExecute_and_fire_once()
     {
         using var scope = new AppIoTestScope();
         var savePath = InMemoryFileSystem.PreparePath(scope.FileSystem, "saved.annotator.json");
         var savePromptCalls = 0;
-        var vm = new MainViewModel();
+        using var vm = new MainViewModel();
         var window = new MainWindow { DataContext = vm };
         window.Show();
         Dispatcher.UIThread.RunJobs();
@@ -91,6 +92,13 @@ public class MainWindowShortcutTests
         vm.RefreshImageSwitchLock();
 
         window.KeyPressQwerty(PhysicalKey.S, RawInputModifiers.Control);
+        Dispatcher.UIThread.RunJobs();
+        if (vm.SaveProjectCommand.ExecutionTask is { } saveTask)
+        {
+            await saveTask;
+        }
+
+        Dispatcher.UIThread.RunJobs();
         window.KeyPressQwerty(PhysicalKey.F1, RawInputModifiers.None);
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(1, savePromptCalls);
@@ -101,13 +109,14 @@ public class MainWindowShortcutTests
     }
 
     [AvaloniaFact]
-    public void Left_right_respect_CanStepImage_and_ZoomSlider_focus()
+    public async Task Left_right_respect_CanStepImage_and_ZoomSlider_focus()
     {
         using var scope = new AppIoTestScope();
         var first = WriteFakePng(scope.FileSystem);
         var second = WriteFakePng(scope.FileSystem);
-        var vm = new MainViewModel();
+        using var vm = new MainViewModel();
         vm.AddImages([first]);
+        await vm.WaitForImageLoadAsync();
         var window = new MainWindow { DataContext = vm };
         window.Show();
         Dispatcher.UIThread.RunJobs();
@@ -118,6 +127,7 @@ public class MainWindowShortcutTests
 
         vm.AddImages([second]);
         vm.SelectedRow = vm.ImageRows[0];
+        await vm.WaitForImageLoadAsync();
         Dispatcher.UIThread.RunJobs();
 
         var slider = window.FindControl<Slider>("ZoomSlider");
@@ -139,6 +149,7 @@ public class MainWindowShortcutTests
 
         window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
         Dispatcher.UIThread.RunJobs();
+        await vm.WaitForImageLoadAsync();
         Assert.Equal(second, vm.SelectedRow.Item.AbsolutePath);
 
         vm.AllowImageSwitch = () => false;
@@ -152,12 +163,12 @@ public class MainWindowShortcutTests
     }
 
     [AvaloniaFact]
-    public void Ctrl_Shift_S_triggers_SaveProjectAs_even_when_clean_and_respects_lock()
+    public async Task Ctrl_Shift_S_triggers_SaveProjectAs_even_when_clean_and_respects_lock()
     {
         using var scope = new AppIoTestScope();
         var saveAsPath = InMemoryFileSystem.PreparePath(scope.FileSystem, "copy.annotator.json");
         var savePromptCalls = 0;
-        var vm = new MainViewModel();
+        using var vm = new MainViewModel();
         var window = new MainWindow { DataContext = vm };
         window.Show();
         Dispatcher.UIThread.RunJobs();
@@ -185,6 +196,12 @@ public class MainWindowShortcutTests
         vm.RefreshImageSwitchLock();
 
         window.KeyPressQwerty(PhysicalKey.S, RawInputModifiers.Control | RawInputModifiers.Shift);
+        Dispatcher.UIThread.RunJobs();
+        if (vm.SaveProjectAsCommand.ExecutionTask is { } saveAsTask)
+        {
+            await saveAsTask;
+        }
+
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(1, savePromptCalls);
         Assert.Equal(saveAsPath, vm.ProjectFilePath);

@@ -186,6 +186,7 @@ public class AnnotationCanvasLifecycleTests
 
         vm.AttachServices(new StubFileDialogService(), new StubUserInteractionService { ConfirmResult = true });
         vm.AddImages([imagePath]);
+        await vm.WaitForImageLoadAsync();
         vm.AddClassCommand.Execute(null);
         var first = new Annotation
         {

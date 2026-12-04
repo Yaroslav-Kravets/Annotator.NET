@@ -33,10 +33,11 @@ public class YoloImporterTests
         fs.File.WriteAllText(yaml, "path: .\ntrain: images/train\nnames:\n  0: cat\n");
 
         var ui = new StubUserInteractionService();
-        var vm = new MainViewModel();
+        using var vm = new MainViewModel();
         vm.AttachServices(new StubFileDialogService { DataYamlPath = yaml }, ui);
 
         await vm.ImportYoloCommand.ExecuteAsync(null);
+        await vm.WaitForImageLoadAsync();
 
         Assert.Equal(0, ui.ShowValidationCallCount);
         Assert.Equal(2, vm.ImageRows.Count);
@@ -53,12 +54,13 @@ public class YoloImporterTests
         fs.File.WriteAllText(yaml, ":\n  - [unclosed");
 
         var ui = new StubUserInteractionService();
-        var vm = new MainViewModel();
+        using var vm = new MainViewModel();
         vm.AttachServices(new StubFileDialogService { DataYamlPath = yaml }, ui);
         vm.AddClassCommand.Execute(null);
         vm.ProjectFilePath = "/kept/session.annotator.json";
 
         await vm.ImportYoloCommand.ExecuteAsync(null);
+        await vm.WaitForImageLoadAsync();
 
         Assert.Equal(1, ui.ShowValidationCallCount);
         Assert.Single(vm.Classes);
@@ -79,12 +81,13 @@ public class YoloImporterTests
         fs.File.WriteAllText(yaml, "path: .\ntrain: images/train\nnames:\n  - cat\n");
 
         var ui = new StubUserInteractionService();
-        var vm = new MainViewModel();
+        using var vm = new MainViewModel();
         vm.AttachServices(new StubFileDialogService { DataYamlPath = yaml }, ui);
         vm.AddClassCommand.Execute(null);
         vm.ProjectFilePath = "/kept/session.annotator.json";
 
         await vm.ImportYoloCommand.ExecuteAsync(null);
+        await vm.WaitForImageLoadAsync();
 
         Assert.Equal(1, ui.ShowValidationCallCount);
         Assert.Equal("Import YOLO — warnings", ui.LastTitle);

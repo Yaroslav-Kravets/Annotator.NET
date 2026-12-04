@@ -92,7 +92,18 @@ public partial class MainWindow : Window
 
     private async void OnClosing(object? sender, WindowClosingEventArgs e)
     {
-        if (this.allowClose || this.DataContext is not MainViewModel vm || !vm.IsDirty)
+        if (this.allowClose || this.DataContext is not MainViewModel vm)
+        {
+            return;
+        }
+
+        if (vm.IsBusy)
+        {
+            e.Cancel = true;
+            return;
+        }
+
+        if (!vm.IsDirty)
         {
             return;
         }
@@ -120,7 +131,7 @@ public partial class MainWindow : Window
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
-        if (this.DataContext is not MainViewModel vm)
+        if (this.DataContext is not MainViewModel vm || vm.IsBusy)
         {
             return;
         }

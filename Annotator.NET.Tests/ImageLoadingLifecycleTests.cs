@@ -19,7 +19,7 @@ public class ImageLoadingLifecycleTests
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");
 
     [AvaloniaFact]
-    public void LoadCurrentImage_uses_AppIo_FileSystem_and_surfaces_warning_for_broken_images()
+    public async Task LoadCurrentImage_uses_AppIo_FileSystem_and_surfaces_warning_for_broken_images()
     {
         using var scope = new AppIoTestScope();
         var valid = InMemoryFileSystem.PreparePath(scope.FileSystem, "valid.png");
@@ -46,6 +46,7 @@ public class ImageLoadingLifecycleTests
             return defaultDecode(probe);
         };
         vm.AddImages([valid, empty, corrupt, missing]);
+        await vm.WaitForImageLoadAsync();
 
         Assert.NotNull(vm.CurrentBitmap);
         Assert.True(vm.HasCurrentImage);
@@ -53,6 +54,7 @@ public class ImageLoadingLifecycleTests
         Assert.Equal("1 / 4 — Added 4 images", vm.StatusText);
 
         vm.SelectedRow = vm.ImageRows[1];
+        await vm.WaitForImageLoadAsync();
         Assert.Null(vm.CurrentBitmap);
         Assert.False(vm.HasCurrentImage);
         Assert.False(vm.CanUseDrawingTool);
@@ -60,25 +62,28 @@ public class ImageLoadingLifecycleTests
         Assert.Contains("empty.png", vm.StatusText, StringComparison.Ordinal);
 
         vm.SelectedRow = vm.ImageRows[2];
+        await vm.WaitForImageLoadAsync();
         Assert.Null(vm.CurrentBitmap);
         Assert.False(vm.HasCurrentImage);
         Assert.StartsWith("3 / 4 — Warning:", vm.StatusText, StringComparison.Ordinal);
         Assert.Contains("corrupt.png", vm.StatusText, StringComparison.Ordinal);
 
         vm.SelectedRow = vm.ImageRows[3];
+        await vm.WaitForImageLoadAsync();
         Assert.Null(vm.CurrentBitmap);
         Assert.False(vm.HasCurrentImage);
         Assert.StartsWith("4 / 4 — Warning:", vm.StatusText, StringComparison.Ordinal);
         Assert.Contains("missing.png", vm.StatusText, StringComparison.Ordinal);
 
         vm.SelectedRow = vm.ImageRows[0];
+        await vm.WaitForImageLoadAsync();
         Assert.NotNull(vm.CurrentBitmap);
         Assert.True(vm.HasCurrentImage);
         Assert.Equal("1 / 4", vm.StatusText);
     }
 
     [AvaloniaFact]
-    public void LoadCurrentImage_catches_IO_failures_on_locked_files()
+    public async Task LoadCurrentImage_catches_IO_failures_on_locked_files()
     {
         using var scope = new AppIoTestScope();
         var valid = InMemoryFileSystem.PreparePath(scope.FileSystem, "valid.png");
@@ -89,8 +94,10 @@ public class ImageLoadingLifecycleTests
         using var lockStream = scope.FileSystem.File.Open(locked, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
         using var vm = new MainViewModel();
         vm.AddImages([valid, locked]);
+        await vm.WaitForImageLoadAsync();
 
         vm.SelectedRow = vm.ImageRows[1];
+        await vm.WaitForImageLoadAsync();
         Assert.Null(vm.CurrentBitmap);
         Assert.False(vm.HasCurrentImage);
         Assert.StartsWith("2 / 2 — Warning:", vm.StatusText, StringComparison.Ordinal);
@@ -98,7 +105,7 @@ public class ImageLoadingLifecycleTests
     }
 
     [AvaloniaFact]
-    public void Switching_and_Dispose_clear_CurrentBitmap_before_disposing_previous()
+    public async Task Switching_and_Dispose_clear_CurrentBitmap_before_disposing_previous()
     {
         using var scope = new AppIoTestScope();
         var first = InMemoryFileSystem.PreparePath(scope.FileSystem, "first.png");
@@ -108,6 +115,7 @@ public class ImageLoadingLifecycleTests
 
         using var vm = new MainViewModel();
         vm.AddImages([first, second]);
+        await vm.WaitForImageLoadAsync();
         var firstBitmap = vm.CurrentBitmap;
         Assert.NotNull(firstBitmap);
 
@@ -136,6 +144,7 @@ public class ImageLoadingLifecycleTests
         Assert.True(sawNullOnChanged);
         AssertDisposed(firstBitmap!);
 
+        await vm.WaitForImageLoadAsync();
         var secondBitmap = vm.CurrentBitmap;
         Assert.NotNull(secondBitmap);
 
@@ -147,7 +156,7 @@ public class ImageLoadingLifecycleTests
     }
 
     [AvaloniaFact]
-    public void AddImages_with_empty_or_duplicate_paths_preserves_clean_state_and_status()
+    public async Task AddImages_with_empty_or_duplicate_paths_preserves_clean_state_and_status()
     {
         using var scope = new AppIoTestScope();
         var valid = InMemoryFileSystem.PreparePath(scope.FileSystem, "valid.png");
@@ -163,6 +172,7 @@ public class ImageLoadingLifecycleTests
         Assert.Equal("No new images", vm.StatusText);
 
         vm.AddImages([valid]);
+        await vm.WaitForImageLoadAsync();
         Assert.Single(vm.ImageRows);
         Assert.Equal("1 / 1 — Added 1 image", vm.StatusText);
         vm.MarkProjectClean();
@@ -174,7 +184,7 @@ public class ImageLoadingLifecycleTests
     }
 
     [AvaloniaFact]
-    public void AddImages_respects_platform_path_case_sensitivity()
+    public async Task AddImages_respects_platform_path_case_sensitivity()
     {
         using var scope = new AppIoTestScope();
         var lower = InMemoryFileSystem.PreparePath(scope.FileSystem, "frame.png");
@@ -184,13 +194,14 @@ public class ImageLoadingLifecycleTests
 
         using var vm = new MainViewModel();
         vm.AddImages([lower, upper]);
+        await vm.WaitForImageLoadAsync();
 
         var expectedCount = OperatingSystem.IsWindows() ? 1 : 2;
         Assert.Equal(expectedCount, vm.ImageRows.Count);
     }
 
     [AvaloniaFact]
-    public void ImageRowViewModel_uses_AppIo_FileSystem_and_refreshes_notifications()
+    public async Task ImageRowViewModel_uses_AppIo_FileSystem_and_refreshes_notifications()
     {
         using var scope = new AppIoTestScope();
         var path = InMemoryFileSystem.PreparePath(scope.FileSystem, "item.png");
@@ -198,6 +209,7 @@ public class ImageLoadingLifecycleTests
 
         using var vm = new MainViewModel();
         vm.AddImages([path]);
+        await vm.WaitForImageLoadAsync();
         var row = vm.ImageRows[0];
 
         Assert.False(row.Missing);
