@@ -8,6 +8,7 @@ namespace Annotator.NET.ViewModels;
 
 using System.Collections.ObjectModel;
 using System.IO.Abstractions;
+using System.Security;
 using Annotator.NET.Models;
 using Annotator.NET.Services;
 using Avalonia.Media.Imaging;
@@ -589,7 +590,17 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        this.AddImages(ImageFileScanner.FromFiles(await this.dialogs.PickImageFilesAsync()));
+        await this.RunFileOperationAsync("Could not open files", "Open files failed", "Open files cancelled", async () =>
+        {
+            var picked = await this.dialogs.PickImageFilesAsync();
+            if (picked.Count == 0)
+            {
+                return;
+            }
+
+            var files = ImageFileScanner.FromFiles(picked).ToList();
+            this.AddImages(files);
+        });
     }
 
     [RelayCommand(CanExecute = nameof(CanLeaveImage))]
@@ -600,14 +611,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var folder = await this.dialogs.PickFolderAsync();
-        if (folder is null)
-        {
-            return;
-        }
-
         await this.RunFileOperationAsync("Could not open folder", "Open folder failed", "Open folder cancelled", async () =>
         {
+            var folder = await this.dialogs.PickFolderAsync();
+            if (folder is null)
+            {
+                return;
+            }
+
             var (completed, files) = await this.RunBusyAsync(
                 "Scanning folder...",
                 cancellable: true,
@@ -738,14 +749,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var path = await this.dialogs.LoadProjectPathAsync(this.ProjectFilePath);
-        if (path is null)
-        {
-            return;
-        }
-
         await this.RunFileOperationAsync("Could not load project", "Load project failed", "Load project cancelled", async () =>
         {
+            var path = await this.dialogs.LoadProjectPathAsync(this.ProjectFilePath);
+            if (path is null)
+            {
+                return;
+            }
+
             var (completed, loadedResult) = await this.RunBusyAsync(
                 "Loading project...",
                 cancellable: true,
@@ -813,15 +824,15 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var path = await this.dialogs.LoadClassesPathAsync();
-        if (path is null)
-        {
-            return;
-        }
-
         var previousStatus = this.StatusText;
         await this.RunFileOperationAsync("Could not import classes", "Import classes failed", "Import classes cancelled", async () =>
         {
+            var path = await this.dialogs.LoadClassesPathAsync();
+            if (path is null)
+            {
+                return;
+            }
+
             var (completed, loadedResult) = await this.RunBusyAsync(
                 "Importing classes...",
                 cancellable: true,
@@ -951,14 +962,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var yaml = await this.dialogs.PickDataYamlAsync();
-        if (yaml is null)
-        {
-            return;
-        }
-
         await this.RunFileOperationAsync("Could not import YOLO dataset", "YOLO import failed", "YOLO import cancelled", async () =>
         {
+            var yaml = await this.dialogs.PickDataYamlAsync();
+            if (yaml is null)
+            {
+                return;
+            }
+
             var (completed, importResult) = await this.RunBusyAsync(
                 "Importing YOLO dataset...",
                 cancellable: true,
@@ -1078,13 +1089,22 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             await this.ReportFileOperationFailureAsync(errorTitle, failureStatus, ex.Result);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        catch (Exception ex) when (IsHandledFileException(ex))
         {
             var vr = new ValidationResult();
             vr.AddError(ex.Message);
             await this.ReportFileOperationFailureAsync(errorTitle, failureStatus, vr);
         }
     }
+
+    private static bool IsHandledFileException(Exception ex) =>
+        ex is IOException
+            or UnauthorizedAccessException
+            or InvalidOperationException
+            or ArgumentException
+            or NotSupportedException
+            or InvalidDataException
+            or SecurityException;
 
     private async Task ReportFileOperationFailureAsync(string errorTitle, string failureStatus, ValidationResult result)
     {
@@ -1488,12 +1508,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             throw;
         }
-        catch (Exception ex) when (ex is IOException
-            or UnauthorizedAccessException
-            or InvalidDataException
-            or InvalidOperationException
-            or ArgumentException
-            or NotSupportedException)
+        catch (Exception ex) when (IsHandledFileException(ex))
         {
             return new ImageLoadOutcome(null, $"Warning: could not load \"{fileName}\" ({ex.Message})");
         }

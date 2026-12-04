@@ -6,7 +6,9 @@
 
 namespace Annotator.NET.Tests;
 
+using System.Security;
 using Annotator.NET.FileSystem.TestSupport;
+using Annotator.NET.Services;
 using Annotator.NET.ViewModels;
 using Avalonia.Headless.XUnit;
 using Xunit;
@@ -251,5 +253,168 @@ public class FileCommandErrorHandlingTests
         Assert.Equal("Could not export YOLO dataset", ui.LastTitle);
         Assert.Equal("YOLO export failed", vm.StatusText);
         Assert.Equal("existing: true\n", fs.File.ReadAllText(existingExportFile));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    [InlineData(typeof(IOException))]
+    public async Task Open_folder_when_directory_enumeration_throws_shows_error_and_clears_busy(Type exceptionType)
+    {
+        using var scope = new AppIoTestScope();
+        var fs = scope.FileSystem;
+        var folder = InMemoryFileSystem.PreparePath(fs, "restricted");
+        fs.Directory.CreateDirectory(folder);
+        AppIo.FileSystem = new HookedFileSystem(
+            fs,
+            onEnumerateFiles: _ => throw (Exception)Activator.CreateInstance(exceptionType, "Directory access denied")!);
+
+        var ui = new StubUserInteractionService();
+        using var vm = new MainViewModel();
+        vm.AttachServices(new StubFileDialogService { PickFolder = () => folder }, ui);
+
+        await vm.OpenFolderCommand.ExecuteAsync(null);
+
+        Assert.False(vm.IsBusy);
+        Assert.Equal(1, ui.ShowValidationCallCount);
+        Assert.Equal("Could not open folder", ui.LastTitle);
+        Assert.Equal("Open folder failed", vm.StatusText);
+        Assert.Contains("Directory access denied", ui.LastValidationResult!.Errors);
+        Assert.Empty(vm.ImageRows);
+    }
+
+    [AvaloniaFact]
+    public async Task Open_files_when_picker_throws_shows_error_and_preserves_images()
+    {
+        using var scope = new AppIoTestScope();
+        var existing = InMemoryFileSystem.PreparePath(scope.FileSystem, "existing.png");
+        scope.FileSystem.File.WriteAllBytes(existing, TinyPng);
+
+        var ui = new StubUserInteractionService();
+        using var vm = new MainViewModel();
+        vm.AttachServices(
+            new StubFileDialogService { PickImageFiles = () => throw new UnauthorizedAccessException("File access denied") },
+            ui);
+        vm.AddImages([existing]);
+        await vm.WaitForImageLoadAsync();
+
+        await vm.OpenFilesCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, ui.ShowValidationCallCount);
+        Assert.Equal("Could not open files", ui.LastTitle);
+        Assert.Equal("Open files failed", vm.StatusText);
+        Assert.Contains("File access denied", ui.LastValidationResult!.Errors);
+        Assert.Single(vm.ImageRows);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(typeof(ArgumentException))]
+    [InlineData(typeof(NotSupportedException))]
+    public async Task Open_files_with_invalid_path_shows_error_and_preserves_images(Type exceptionType)
+    {
+        using var scope = new AppIoTestScope();
+        var fs = scope.FileSystem;
+        var existing = InMemoryFileSystem.PreparePath(fs, "existing.png");
+        fs.File.WriteAllBytes(existing, TinyPng);
+
+        var ui = new StubUserInteractionService();
+        using var vm = new MainViewModel();
+        vm.AttachServices(
+            new StubFileDialogService { PickImageFiles = () => new[] { "bad-path.png" } },
+            ui);
+        vm.AddImages([existing]);
+        await vm.WaitForImageLoadAsync();
+
+        AppIo.FileSystem = new HookedFileSystem(
+            fs,
+            onGetFullPath: p =>
+            {
+                if (p.EndsWith("bad-path.png", StringComparison.Ordinal))
+                {
+                    throw (Exception)Activator.CreateInstance(exceptionType, "Invalid image path")!;
+                }
+            });
+
+        await vm.OpenFilesCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, ui.ShowValidationCallCount);
+        Assert.Equal("Could not open files", ui.LastTitle);
+        Assert.Equal("Open files failed", vm.StatusText);
+        Assert.Contains("Invalid image path", ui.LastValidationResult!.Errors);
+        Assert.Single(vm.ImageRows);
+    }
+
+    [AvaloniaFact]
+    public async Task Open_files_when_cancelled_preserves_status_and_state()
+    {
+        using var scope = new AppIoTestScope();
+        var existing = InMemoryFileSystem.PreparePath(scope.FileSystem, "existing.png");
+        scope.FileSystem.File.WriteAllBytes(existing, TinyPng);
+
+        var ui = new StubUserInteractionService();
+        using var vm = new MainViewModel();
+        vm.AttachServices(
+            new StubFileDialogService { PickImageFiles = Array.Empty<string> },
+            ui);
+        vm.AddImages([existing]);
+        await vm.WaitForImageLoadAsync();
+        var statusBefore = vm.StatusText;
+
+        await vm.OpenFilesCommand.ExecuteAsync(null);
+
+        Assert.Equal(0, ui.ShowValidationCallCount);
+        Assert.Equal(statusBefore, vm.StatusText);
+        Assert.Single(vm.ImageRows);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    [InlineData(typeof(InvalidOperationException))]
+    [InlineData(typeof(ArgumentException))]
+    [InlineData(typeof(NotSupportedException))]
+    [InlineData(typeof(InvalidDataException))]
+    [InlineData(typeof(SecurityException))]
+    public async Task File_operation_catches_all_handled_file_exceptions(Type exceptionType)
+    {
+        using var scope = new AppIoTestScope();
+        var fs = scope.FileSystem;
+        var projectPath = InMemoryFileSystem.PreparePath(fs, "sample.annotator.json");
+        fs.File.WriteAllText(projectPath, "{}");
+        AppIo.FileSystem = new HookedFileSystem(
+            fs,
+            onReadAllText: _ => throw (Exception)Activator.CreateInstance(exceptionType, "Simulated failure")!);
+
+        var ui = new StubUserInteractionService();
+        using var vm = new MainViewModel();
+        vm.AttachServices(new StubFileDialogService { LoadProjectPath = projectPath }, ui);
+
+        await vm.LoadProjectCommand.ExecuteAsync(null);
+
+        Assert.False(vm.IsBusy);
+        Assert.Equal(1, ui.ShowValidationCallCount);
+        Assert.Equal("Could not load project", ui.LastTitle);
+        Assert.Equal("Load project failed", vm.StatusText);
+        Assert.Contains("Simulated failure", ui.LastValidationResult!.Errors);
+    }
+
+    [AvaloniaFact]
+    public async Task File_operation_does_not_swallow_non_file_exceptions()
+    {
+        using var scope = new AppIoTestScope();
+        var fs = scope.FileSystem;
+        var projectPath = InMemoryFileSystem.PreparePath(fs, "sample.annotator.json");
+        fs.File.WriteAllText(projectPath, "{}");
+        AppIo.FileSystem = new HookedFileSystem(
+            fs,
+            onReadAllText: _ => throw new InvalidCastException("Unexpected non-file bug"));
+
+        var ui = new StubUserInteractionService();
+        using var vm = new MainViewModel();
+        vm.AttachServices(new StubFileDialogService { LoadProjectPath = projectPath }, ui);
+
+        await Assert.ThrowsAsync<InvalidCastException>(() => vm.LoadProjectCommand.ExecuteAsync(null));
+
+        Assert.False(vm.IsBusy);
+        Assert.Equal(0, ui.ShowValidationCallCount);
     }
 }

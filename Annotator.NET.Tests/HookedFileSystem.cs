@@ -16,16 +16,24 @@ internal sealed class HookedFileSystem : IFileSystem
         IFileSystem inner,
         Action<string>? onReadAllText = null,
         Action<string>? onWriteAllText = null,
-        Action<string, string>? onCopy = null)
+        Action<string, string>? onCopy = null,
+        Action<string>? onEnumerateFiles = null,
+        Action<string>? onGetFullPath = null)
     {
         ArgumentNullException.ThrowIfNull(inner);
         this.inner = inner;
         this.File = HookedFile.Create(inner.File, onReadAllText, onWriteAllText, onCopy);
+        this.Directory = onEnumerateFiles is null
+            ? inner.Directory
+            : HookedDirectory.Create(inner.Directory, onEnumerateFiles);
+        this.Path = onGetFullPath is null
+            ? inner.Path
+            : HookedPath.Create(inner.Path, onGetFullPath);
     }
 
     public IFile File { get; }
 
-    public IDirectory Directory => this.inner.Directory;
+    public IDirectory Directory { get; }
 
     public IFileInfoFactory FileInfo => this.inner.FileInfo;
 
@@ -35,7 +43,7 @@ internal sealed class HookedFileSystem : IFileSystem
 
     public IDriveInfoFactory DriveInfo => this.inner.DriveInfo;
 
-    public IPath Path => this.inner.Path;
+    public IPath Path { get; }
 
     public IFileSystemWatcherFactory FileSystemWatcher => this.inner.FileSystemWatcher;
 

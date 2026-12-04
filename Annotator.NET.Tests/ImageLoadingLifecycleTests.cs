@@ -6,6 +6,7 @@
 
 namespace Annotator.NET.Tests;
 
+using System.Security;
 using Annotator.NET.FileSystem.TestSupport;
 using Annotator.NET.Models;
 using Annotator.NET.ViewModels;
@@ -102,6 +103,24 @@ public class ImageLoadingLifecycleTests
         Assert.False(vm.HasCurrentImage);
         Assert.StartsWith("2 / 2 — Warning:", vm.StatusText, StringComparison.Ordinal);
         Assert.Contains("locked.png", vm.StatusText, StringComparison.Ordinal);
+    }
+
+    [AvaloniaFact]
+    public async Task LoadCurrentImage_catches_SecurityException_and_surfaces_warning()
+    {
+        using var scope = new AppIoTestScope();
+        var blocked = InMemoryFileSystem.PreparePath(scope.FileSystem, "blocked.png");
+        scope.FileSystem.File.WriteAllBytes(blocked, TinyPng);
+
+        using var vm = new MainViewModel();
+        vm.DecodeBitmap = _ => throw new SecurityException("Security restriction");
+        vm.AddImages([blocked]);
+        await vm.WaitForImageLoadAsync();
+
+        Assert.Null(vm.CurrentBitmap);
+        Assert.False(vm.HasCurrentImage);
+        Assert.StartsWith("1 / 1 — Warning:", vm.StatusText, StringComparison.Ordinal);
+        Assert.Contains("blocked.png", vm.StatusText, StringComparison.Ordinal);
     }
 
     [AvaloniaFact]

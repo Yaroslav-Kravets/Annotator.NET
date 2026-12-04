@@ -10,6 +10,10 @@ using Annotator.NET.Services;
 
 internal sealed class StubFileDialogService : IFileDialogService
 {
+    public Func<IReadOnlyList<string>>? PickImageFiles { get; set; }
+
+    public Func<string?>? PickFolder { get; set; }
+
     public Func<string?>? SaveProjectPath { get; set; }
 
     public string? LoadProjectPath { get; set; }
@@ -23,9 +27,9 @@ internal sealed class StubFileDialogService : IFileDialogService
     public string? DataYamlPath { get; set; }
 
     public Task<IReadOnlyList<string>> PickImageFilesAsync() =>
-        Task.FromResult<IReadOnlyList<string>>(Array.Empty<string>());
+        Task.FromResult(this.PickImageFiles?.Invoke() ?? Array.Empty<string>());
 
-    public Task<string?> PickFolderAsync() => Task.FromResult<string?>(null);
+    public Task<string?> PickFolderAsync() => Task.FromResult(this.PickFolder?.Invoke());
 
     public Task<string?> SaveProjectPathAsync(string? suggestedBaseName, string? currentProjectPath = null) =>
         Task.FromResult(this.SaveProjectPath?.Invoke());

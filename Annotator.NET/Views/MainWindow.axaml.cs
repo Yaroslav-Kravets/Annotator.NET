@@ -15,7 +15,6 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.VisualTree;
-using CommunityToolkit.Mvvm.Input;
 
 public partial class MainWindow : Window
 {
@@ -182,7 +181,7 @@ public partial class MainWindow : Window
 
         if (e.Key == Key.S && e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift))
         {
-            TryExecuteAsync(vm.SaveProjectAsCommand);
+            TryExecute(vm.SaveProjectAsCommand);
             return true;
         }
 
@@ -200,7 +199,7 @@ public partial class MainWindow : Window
                 TryExecute(vm.RedoCommand);
                 return true;
             case Key.S:
-                TryExecuteAsync(vm.SaveProjectCommand);
+                TryExecute(vm.SaveProjectCommand);
                 return true;
             case Key.OemPlus or Key.Add:
                 this.Canvas.ZoomIn();
@@ -250,31 +249,23 @@ public partial class MainWindow : Window
         {
             if (this.ImageList.IsKeyboardFocusWithin)
             {
-                return TryExecuteAsync(vm.RemoveSelectedImageCommand);
+                return TryExecute(vm.RemoveSelectedImageCommand);
             }
 
-            return TryExecuteAsync(vm.DeleteSelectedAnnotationCommand);
+            return TryExecute(vm.DeleteSelectedAnnotationCommand);
         }
 
         return false;
     }
 
-    private static void TryExecute(ICommand command)
-    {
-        if (command.CanExecute(null))
-        {
-            command.Execute(null);
-        }
-    }
-
-    private static bool TryExecuteAsync(IAsyncRelayCommand command)
+    private static bool TryExecute(ICommand command)
     {
         if (!command.CanExecute(null))
         {
             return false;
         }
 
-        _ = command.ExecuteAsync(null);
+        command.Execute(null);
         return true;
     }
 
