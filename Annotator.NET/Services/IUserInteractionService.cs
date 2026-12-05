@@ -10,14 +10,20 @@ public interface IUserInteractionService
 {
     Task ShowValidationAsync(string title, ValidationResult result);
 
-    Task<bool> ConfirmAsync(string title, string message);
+    Task<bool> ConfirmAsync(
+        string title,
+        string message,
+        DialogIcon icon = DialogIcon.Question,
+        bool isDefaultConfirm = false);
 
     Task<bool> ConfirmWithListAsync(
         string title,
         string message,
         IReadOnlyList<string> items,
         string confirmLabel,
-        string cancelLabel);
+        string cancelLabel,
+        DialogIcon icon = DialogIcon.Question,
+        bool isDefaultConfirm = false);
 
     Task<UnsavedChangesChoice> ConfirmUnsavedChangesAsync(string title, string message);
 

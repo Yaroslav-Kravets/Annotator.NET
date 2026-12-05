@@ -48,14 +48,20 @@ internal sealed class StubUserInteractionService : IUserInteractionService
         return Task.CompletedTask;
     }
 
-    public Task<bool> ConfirmAsync(string title, string message) => Task.FromResult(this.ConfirmResult);
+    public Task<bool> ConfirmAsync(
+        string title,
+        string message,
+        DialogIcon icon = DialogIcon.Question,
+        bool isDefaultConfirm = false) => Task.FromResult(this.ConfirmResult);
 
     public Task<bool> ConfirmWithListAsync(
         string title,
         string message,
         IReadOnlyList<string> items,
         string confirmLabel,
-        string cancelLabel)
+        string cancelLabel,
+        DialogIcon icon = DialogIcon.Question,
+        bool isDefaultConfirm = false)
     {
         this.ConfirmWithListCallCount++;
         this.LastConfirmTitle = title;

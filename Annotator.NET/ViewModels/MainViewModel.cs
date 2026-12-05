@@ -916,7 +916,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
                     $"{missing.Count} of {this.Project.Images.Count} image(s) are missing on disk and cannot be exported. Continue exporting without them, or cancel?",
                     missingItems,
                     confirmLabel: "Continue without missing",
-                    cancelLabel: "Cancel export");
+                    cancelLabel: "Cancel export",
+                    DialogIcon.Warning,
+                    isDefaultConfirm: true);
                 if (!proceed)
                 {
                     this.StatusText = $"YOLO export cancelled ({missing.Count} missing)";
