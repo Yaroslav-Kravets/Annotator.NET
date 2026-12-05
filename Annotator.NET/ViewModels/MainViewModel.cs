@@ -30,8 +30,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private ProjectSnapshot? pendingFullBeforeEdit;
     private CancellationTokenSource? busyCts;
     private CancellationTokenSource? imageLoadCts;
+    private CancellationTokenSource? missingCheckCts;
     private long imageLoadVersion;
     private Task currentImageLoadTask = Task.CompletedTask;
+    private Task missingCheckTask = Task.CompletedTask;
     private bool restoring;
     private bool disposed;
     private ImageRowViewModel? selectedRow;
@@ -148,6 +150,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (disposing)
         {
             this.CancelPendingImageLoad();
+            this.CancelMissingCheck();
             this.busyCts?.Cancel();
             this.ClearCurrentBitmap();
         }
@@ -158,6 +161,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
     internal ProjectHistory History => this.history;
 
     internal Task WaitForImageLoadAsync() => this.currentImageLoadTask;
+
+    internal Task WaitForMissingCheckAsync() => this.missingCheckTask;
+
+    public Task RefreshMissingAsync() =>
+        this.StartCheckMissingRows(this.ImageRows.ToList(), cancelPrevious: true);
 
     private void HandleSelectedRowChanged()
     {
@@ -1302,6 +1310,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
+        var addedRows = new List<ImageRowViewModel>(toAdd.Count);
         this.Edit(() =>
         {
             this.EnsureDefaultClass();
@@ -1309,7 +1318,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
             {
                 var item = new ImageItem { AbsolutePath = path };
                 this.Project.Images.Add(item);
-                this.ImageRows.Add(new ImageRowViewModel(item));
+                var row = new ImageRowViewModel(item);
+                this.ImageRows.Add(row);
+                addedRows.Add(row);
             }
 
             if (this.SelectedRow is null && this.ImageRows.Count > 0)
@@ -1317,6 +1328,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 this.SelectedRow = this.ImageRows[0];
             }
         });
+
+        this.StartCheckMissingRows(addedRows, cancelPrevious: false);
 
         this.NotifyImageCountCommands();
         if (this.imageLoadError is not null)
@@ -1370,6 +1383,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         this.SelectedRow = selectRow?.Invoke(this.ImageRows)
             ?? (this.ImageRows.Count > 0 ? this.ImageRows[0] : null);
+        this.StartCheckMissingRows(this.ImageRows.ToList(), cancelPrevious: true);
         this.UpdateStatus();
         this.NotifyImageCountCommands();
     }
@@ -1453,6 +1467,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         if (outcome.Bitmap is not null)
         {
+            if (this.SelectedRow is not null && string.Equals(this.SelectedRow.Item.AbsolutePath, path, PathComparison))
+            {
+                this.SelectedRow.SetMissing(false);
+            }
+
             this.CurrentBitmap = outcome.Bitmap;
             this.loadedBitmapPath = path;
             this.HasCurrentImage = true;
@@ -1463,6 +1482,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
         else
         {
+            if (outcome.FileMissing
+                && this.SelectedRow is not null
+                && string.Equals(this.SelectedRow.Item.AbsolutePath, path, PathComparison))
+            {
+                this.SelectedRow.SetMissing(true);
+            }
+
             this.imageLoadError = outcome.ErrorMessage;
             this.UpdateStatus();
         }
@@ -1478,7 +1504,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         cancellationToken.ThrowIfCancellationRequested();
         if (!fs.File.Exists(path))
         {
-            return new ImageLoadOutcome(null, $"Warning: image file not found ({fileName})");
+            return new ImageLoadOutcome(null, $"Warning: image file not found ({fileName})", FileMissing: true);
         }
 
         try
@@ -1585,7 +1611,75 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    private sealed record ImageLoadOutcome(Bitmap? Bitmap, string? ErrorMessage);
+    private Task StartCheckMissingRows(IReadOnlyList<ImageRowViewModel> rows, bool cancelPrevious)
+    {
+        if (this.disposed || rows.Count == 0)
+        {
+            return Task.CompletedTask;
+        }
+
+        if (cancelPrevious)
+        {
+            this.CancelMissingCheck();
+        }
+
+        this.missingCheckCts ??= new CancellationTokenSource();
+        var ct = this.missingCheckCts.Token;
+        var fs = AppIo.FileSystem;
+        var checkTask = this.CheckMissingRowsCoreAsync(fs, rows, ct);
+        this.missingCheckTask = this.missingCheckTask.IsCompleted
+            ? checkTask
+            : Task.WhenAll(this.missingCheckTask, checkTask);
+        return checkTask;
+    }
+
+    private async Task CheckMissingRowsCoreAsync(
+        IFileSystem fs,
+        IReadOnlyList<ImageRowViewModel> rows,
+        CancellationToken cancellationToken)
+    {
+        List<(ImageRowViewModel Row, bool Missing)> results;
+        try
+        {
+            results = await Task.Run(
+                () =>
+                {
+                    var list = new List<(ImageRowViewModel Row, bool Missing)>(rows.Count);
+                    foreach (var row in rows)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        list.Add((row, !fs.File.Exists(row.Item.AbsolutePath)));
+                    }
+
+                    return list;
+                },
+                cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        if (this.disposed || cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+
+        foreach (var (row, isMissing) in results)
+        {
+            row.SetMissing(isMissing);
+        }
+    }
+
+    private void CancelMissingCheck()
+    {
+        var cts = this.missingCheckCts;
+        this.missingCheckCts = null;
+        cts?.Cancel();
+        cts?.Dispose();
+    }
+
+    private sealed record ImageLoadOutcome(Bitmap? Bitmap, string? ErrorMessage, bool FileMissing = false);
 
     private sealed record PendingImageEdit(int ImageIndex, ImageItem Image, ImageSnapshot BeforeSnapshot);
 }

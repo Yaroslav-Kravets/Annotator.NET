@@ -220,7 +220,7 @@ public class ImageLoadingLifecycleTests
     }
 
     [AvaloniaFact]
-    public async Task ImageRowViewModel_uses_AppIo_FileSystem_and_refreshes_notifications()
+    public async Task ImageRowViewModel_caches_missing_state_and_refreshes_off_thread()
     {
         using var scope = new AppIoTestScope();
         var path = InMemoryFileSystem.PreparePath(scope.FileSystem, "item.png");
@@ -229,6 +229,7 @@ public class ImageLoadingLifecycleTests
         using var vm = new MainViewModel();
         vm.AddImages([path]);
         await vm.WaitForImageLoadAsync();
+        await vm.WaitForMissingCheckAsync();
         var row = vm.ImageRows[0];
 
         Assert.False(row.Missing);
@@ -244,6 +245,7 @@ public class ImageLoadingLifecycleTests
             }
         };
 
+        scope.FileSystem.File.Delete(path);
         vm.CommitAnnotation(new Annotation
         {
             Kind = AnnotationKind.Box,
@@ -251,15 +253,48 @@ public class ImageLoadingLifecycleTests
         });
         Assert.Equal(1, row.AnnotationCount);
         Assert.Contains(nameof(ImageRowViewModel.AnnotationCount), changedProps);
+        Assert.False(row.Missing);
+        Assert.DoesNotContain(nameof(ImageRowViewModel.Missing), changedProps);
+        Assert.DoesNotContain(nameof(ImageRowViewModel.StatusPrefix), changedProps);
 
-        scope.FileSystem.File.Delete(path);
         changedProps.Clear();
-        row.Refresh();
+        await vm.RefreshMissingAsync();
 
         Assert.True(row.Missing);
         Assert.Equal("!", row.StatusPrefix);
         Assert.Contains(nameof(ImageRowViewModel.Missing), changedProps);
         Assert.Contains(nameof(ImageRowViewModel.StatusPrefix), changedProps);
+    }
+
+    [AvaloniaFact]
+    public async Task Failed_image_load_marks_selected_row_missing_and_recovery_clears_it()
+    {
+        using var scope = new AppIoTestScope();
+        var existingPath = InMemoryFileSystem.PreparePath(scope.FileSystem, "ok.png");
+        var missingPath = InMemoryFileSystem.PreparePath(scope.FileSystem, "missing.png");
+        scope.FileSystem.File.WriteAllBytes(existingPath, TinyPng);
+        scope.FileSystem.File.WriteAllBytes(missingPath, TinyPng);
+
+        using var vm = new MainViewModel();
+        vm.AddImages([existingPath, missingPath]);
+        await vm.WaitForImageLoadAsync();
+        await vm.WaitForMissingCheckAsync();
+
+        scope.FileSystem.File.Delete(missingPath);
+        vm.SelectedRow = vm.ImageRows[1];
+        await vm.WaitForImageLoadAsync();
+
+        Assert.True(vm.ImageRows[1].Missing);
+        Assert.Equal("!", vm.ImageRows[1].StatusPrefix);
+
+        scope.FileSystem.File.WriteAllBytes(missingPath, TinyPng);
+        vm.SelectedRow = vm.ImageRows[0];
+        await vm.WaitForImageLoadAsync();
+        vm.SelectedRow = vm.ImageRows[1];
+        await vm.WaitForImageLoadAsync();
+
+        Assert.False(vm.ImageRows[1].Missing);
+        Assert.Equal(string.Empty, vm.ImageRows[1].StatusPrefix);
     }
 
     private static void AssertDisposed(Bitmap bitmap)

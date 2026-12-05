@@ -7,11 +7,12 @@
 namespace Annotator.NET.ViewModels;
 
 using Annotator.NET.Models;
-using Annotator.NET.Services;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 public sealed class ImageRowViewModel : ObservableObject
 {
+    private bool missing;
+
     public ImageRowViewModel(ImageItem item)
     {
         ArgumentNullException.ThrowIfNull(item);
@@ -24,9 +25,17 @@ public sealed class ImageRowViewModel : ObservableObject
 
     public int AnnotationCount => this.Item.Annotations.Count;
 
-    public bool Missing => !AppIo.FileSystem.File.Exists(this.Item.AbsolutePath);
+    public bool Missing => this.missing;
 
     public string StatusPrefix => this.Missing ? "!" : string.Empty;
+
+    internal void SetMissing(bool value)
+    {
+        if (this.SetProperty(ref this.missing, value, nameof(this.Missing)))
+        {
+            this.OnPropertyChanged(nameof(this.StatusPrefix));
+        }
+    }
 
     internal void ReplaceItem(ImageItem item)
     {
@@ -40,7 +49,5 @@ public sealed class ImageRowViewModel : ObservableObject
     {
         this.OnPropertyChanged(nameof(this.Display));
         this.OnPropertyChanged(nameof(this.AnnotationCount));
-        this.OnPropertyChanged(nameof(this.Missing));
-        this.OnPropertyChanged(nameof(this.StatusPrefix));
     }
 }
