@@ -7,7 +7,6 @@
 namespace Annotator.NET.Tests;
 
 using Annotator.NET.FileSystem.TestSupport;
-using Annotator.NET.Services;
 using Annotator.NET.ViewModels;
 using Annotator.NET.Views;
 using Avalonia.Controls;
@@ -24,7 +23,7 @@ public class AsyncFileOperationsTests
     [AvaloniaFact]
     public async Task ExportYoloAsync_runs_off_UI_thread_toggles_IsBusy_and_reports_progress()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var uiThreadId = Environment.CurrentManagedThreadId;
         var fs = scope.FileSystem;
         var img1 = InMemoryFileSystem.PreparePath(fs, "imgs", "a.png");
@@ -36,7 +35,7 @@ public class AsyncFileOperationsTests
         var enteredCopy = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseCopy = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var copyThreadIds = new List<int>();
-        AppIo.FileSystem = new HookedFileSystem(
+        var hookedFileSystem = new HookedFileSystem(
             fs,
             onCopy: (_, _) =>
             {
@@ -50,7 +49,7 @@ public class AsyncFileOperationsTests
             });
 
         var ui = new StubUserInteractionService();
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(hookedFileSystem);
         vm.AttachServices(new StubFileDialogService { ExportFolderPath = exportRoot }, ui);
         vm.AddImages([img1, img2]);
         await vm.WaitForImageLoadAsync();
@@ -96,7 +95,7 @@ public class AsyncFileOperationsTests
     [AvaloniaFact]
     public async Task ExportYoloAsync_cancellation_cleans_partial_output_without_error_dialog()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var fs = scope.FileSystem;
         var img1 = InMemoryFileSystem.PreparePath(fs, "imgs", "a.png");
         var img2 = InMemoryFileSystem.PreparePath(fs, "imgs", "b.png");
@@ -106,7 +105,7 @@ public class AsyncFileOperationsTests
 
         var enteredCopy = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseCopy = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        AppIo.FileSystem = new HookedFileSystem(
+        var hookedFileSystem = new HookedFileSystem(
             fs,
             onCopy: (_, _) =>
             {
@@ -115,7 +114,7 @@ public class AsyncFileOperationsTests
             });
 
         var ui = new StubUserInteractionService();
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(hookedFileSystem);
         vm.AttachServices(new StubFileDialogService { ExportFolderPath = exportRoot }, ui);
         vm.AddImages([img1, img2]);
         await vm.WaitForImageLoadAsync();
@@ -138,7 +137,7 @@ public class AsyncFileOperationsTests
     [AvaloniaFact]
     public async Task SaveProjectAsync_and_LoadProjectAsync_run_off_UI_thread()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var uiThreadId = Environment.CurrentManagedThreadId;
         var fs = scope.FileSystem;
         var imgPath = InMemoryFileSystem.PreparePath(fs, "imgs", "item.png");
@@ -149,7 +148,7 @@ public class AsyncFileOperationsTests
         var readThreadIds = new List<int>();
         var enteredWrite = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseWrite = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        AppIo.FileSystem = new HookedFileSystem(
+        var hookedFileSystem = new HookedFileSystem(
             fs,
             onReadAllText: p =>
             {
@@ -176,7 +175,7 @@ public class AsyncFileOperationsTests
             });
 
         var ui = new StubUserInteractionService();
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(hookedFileSystem);
         vm.AttachServices(
             new StubFileDialogService
             {
@@ -213,7 +212,7 @@ public class AsyncFileOperationsTests
     [AvaloniaFact]
     public async Task ImportYoloAsync_cancellation_preserves_existing_project()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var fs = scope.FileSystem;
         var img1 = InMemoryFileSystem.PreparePath(fs, "ds", "images", "train", "a.png");
         var img2 = InMemoryFileSystem.PreparePath(fs, "ds", "images", "train", "b.png");
@@ -226,7 +225,7 @@ public class AsyncFileOperationsTests
 
         var enteredRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        AppIo.FileSystem = new HookedFileSystem(
+        var hookedFileSystem = new HookedFileSystem(
             fs,
             onReadAllText: _ =>
             {
@@ -235,7 +234,7 @@ public class AsyncFileOperationsTests
             });
 
         var ui = new StubUserInteractionService();
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(hookedFileSystem);
         vm.AttachServices(new StubFileDialogService { DataYamlPath = yaml }, ui);
         vm.AddClassCommand.Execute(null);
         Assert.Single(vm.Classes);
@@ -259,7 +258,7 @@ public class AsyncFileOperationsTests
     [AvaloniaFact]
     public async Task LoadCurrentImage_decodes_off_UI_thread_and_discards_stale_bitmap_on_fast_switch()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var uiThreadId = Environment.CurrentManagedThreadId;
         var fs = scope.FileSystem;
         var first = InMemoryFileSystem.PreparePath(fs, "imgs", "first.png");
@@ -276,7 +275,7 @@ public class AsyncFileOperationsTests
         Bitmap? staleBitmap = null;
         Bitmap? secondBitmap = null;
 
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         var defaultDecode = vm.DecodeBitmap;
         vm.DecodeBitmap = stream =>
         {
@@ -337,7 +336,7 @@ public class AsyncFileOperationsTests
     [AvaloniaFact]
     public async Task Disposing_MainViewModel_mid_decode_disposes_late_bitmap()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var fs = scope.FileSystem;
         var path = InMemoryFileSystem.PreparePath(fs, "imgs", "slow.png");
         fs.File.WriteAllBytes(path, TinyPng);
@@ -347,7 +346,7 @@ public class AsyncFileOperationsTests
         var decodeFinished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         Bitmap? lateBitmap = null;
 
-        var vm = new MainViewModel();
+        var vm = new MainViewModel(scope.FileSystem);
         var defaultDecode = vm.DecodeBitmap;
         vm.DecodeBitmap = stream =>
         {
@@ -381,7 +380,7 @@ public class AsyncFileOperationsTests
     [AvaloniaFact]
     public async Task MainWindow_shows_progress_bar_and_cancel_button_while_busy()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var fs = scope.FileSystem;
         var img = InMemoryFileSystem.PreparePath(fs, "imgs", "sample.png");
         fs.File.WriteAllBytes(img, TinyPng);
@@ -389,7 +388,7 @@ public class AsyncFileOperationsTests
 
         var enteredCopy = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseCopy = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        AppIo.FileSystem = new HookedFileSystem(
+        var hookedFileSystem = new HookedFileSystem(
             fs,
             onCopy: (_, _) =>
             {
@@ -397,7 +396,7 @@ public class AsyncFileOperationsTests
                 releaseCopy.Task.GetAwaiter().GetResult();
             });
 
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(hookedFileSystem);
         var window = new MainWindow { DataContext = vm };
         window.Show();
         Dispatcher.UIThread.RunJobs();

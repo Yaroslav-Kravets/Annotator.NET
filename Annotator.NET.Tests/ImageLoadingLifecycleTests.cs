@@ -20,9 +20,9 @@ public class ImageLoadingLifecycleTests
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");
 
     [AvaloniaFact]
-    public async Task LoadCurrentImage_uses_AppIo_FileSystem_and_surfaces_warning_for_broken_images()
+    public async Task LoadCurrentImage_uses_injected_FileSystem_and_surfaces_warning_for_broken_images()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var valid = InMemoryFileSystem.PreparePath(scope.FileSystem, "valid.png");
         var empty = InMemoryFileSystem.PreparePath(scope.FileSystem, "empty.png");
         var corrupt = InMemoryFileSystem.PreparePath(scope.FileSystem, "corrupt.png");
@@ -31,7 +31,7 @@ public class ImageLoadingLifecycleTests
         scope.FileSystem.File.WriteAllBytes(empty, Array.Empty<byte>());
         scope.FileSystem.File.WriteAllBytes(corrupt, "not-a-png"u8.ToArray());
 
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         var defaultDecode = vm.DecodeBitmap;
         vm.DecodeBitmap = stream =>
         {
@@ -86,14 +86,14 @@ public class ImageLoadingLifecycleTests
     [AvaloniaFact]
     public async Task LoadCurrentImage_catches_IO_failures_on_locked_files()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var valid = InMemoryFileSystem.PreparePath(scope.FileSystem, "valid.png");
         var locked = InMemoryFileSystem.PreparePath(scope.FileSystem, "locked.png");
         scope.FileSystem.File.WriteAllBytes(valid, TinyPng);
         scope.FileSystem.File.WriteAllBytes(locked, TinyPng);
 
         using var lockStream = scope.FileSystem.File.Open(locked, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AddImages([valid, locked]);
         await vm.WaitForImageLoadAsync();
 
@@ -108,11 +108,11 @@ public class ImageLoadingLifecycleTests
     [AvaloniaFact]
     public async Task LoadCurrentImage_clears_spinner_when_decode_throws_unhandled_exception()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var path = InMemoryFileSystem.PreparePath(scope.FileSystem, "bad-decode.png");
         scope.FileSystem.File.WriteAllBytes(path, TinyPng);
 
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.DecodeBitmap = _ => throw new InvalidCastException("bad decode");
         vm.AddImages([path]);
         await vm.WaitForImageLoadAsync();
@@ -128,11 +128,11 @@ public class ImageLoadingLifecycleTests
     [AvaloniaFact]
     public async Task LoadCurrentImage_catches_SecurityException_and_surfaces_warning()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var blocked = InMemoryFileSystem.PreparePath(scope.FileSystem, "blocked.png");
         scope.FileSystem.File.WriteAllBytes(blocked, TinyPng);
 
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.DecodeBitmap = _ => throw new SecurityException("Security restriction");
         vm.AddImages([blocked]);
         await vm.WaitForImageLoadAsync();
@@ -146,13 +146,13 @@ public class ImageLoadingLifecycleTests
     [AvaloniaFact]
     public async Task Switching_and_Dispose_clear_CurrentBitmap_before_disposing_previous()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var first = InMemoryFileSystem.PreparePath(scope.FileSystem, "first.png");
         var second = InMemoryFileSystem.PreparePath(scope.FileSystem, "second.png");
         scope.FileSystem.File.WriteAllBytes(first, TinyPng);
         scope.FileSystem.File.WriteAllBytes(second, TinyPng);
 
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AddImages([first, second]);
         await vm.WaitForImageLoadAsync();
         var firstBitmap = vm.CurrentBitmap;
@@ -197,11 +197,11 @@ public class ImageLoadingLifecycleTests
     [AvaloniaFact]
     public async Task AddImages_with_empty_or_duplicate_paths_preserves_clean_state_and_status()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var valid = InMemoryFileSystem.PreparePath(scope.FileSystem, "valid.png");
         scope.FileSystem.File.WriteAllBytes(valid, TinyPng);
 
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AddImages([]);
 
         Assert.Empty(vm.Classes);
@@ -225,13 +225,13 @@ public class ImageLoadingLifecycleTests
     [AvaloniaFact]
     public async Task AddImages_respects_platform_path_case_sensitivity()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var lower = InMemoryFileSystem.PreparePath(scope.FileSystem, "frame.png");
         var upper = InMemoryFileSystem.PreparePath(scope.FileSystem, "FRAME.png");
         scope.FileSystem.File.WriteAllBytes(lower, TinyPng);
         scope.FileSystem.File.WriteAllBytes(upper, TinyPng);
 
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AddImages([lower, upper]);
         await vm.WaitForImageLoadAsync();
 
@@ -242,11 +242,11 @@ public class ImageLoadingLifecycleTests
     [AvaloniaFact]
     public async Task ImageRowViewModel_caches_missing_state_and_refreshes_off_thread()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var path = InMemoryFileSystem.PreparePath(scope.FileSystem, "item.png");
         scope.FileSystem.File.WriteAllBytes(path, TinyPng);
 
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AddImages([path]);
         await vm.WaitForImageLoadAsync();
         await vm.WaitForMissingCheckAsync();
@@ -289,13 +289,13 @@ public class ImageLoadingLifecycleTests
     [AvaloniaFact]
     public async Task Failed_image_load_marks_selected_row_missing_and_recovery_clears_it()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var existingPath = InMemoryFileSystem.PreparePath(scope.FileSystem, "ok.png");
         var missingPath = InMemoryFileSystem.PreparePath(scope.FileSystem, "missing.png");
         scope.FileSystem.File.WriteAllBytes(existingPath, TinyPng);
         scope.FileSystem.File.WriteAllBytes(missingPath, TinyPng);
 
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AddImages([existingPath, missingPath]);
         await vm.WaitForImageLoadAsync();
         await vm.WaitForMissingCheckAsync();

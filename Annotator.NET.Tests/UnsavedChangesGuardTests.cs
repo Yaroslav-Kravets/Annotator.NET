@@ -23,10 +23,10 @@ public class UnsavedChangesGuardTests
     [AvaloniaFact]
     public async Task Load_project_when_dirty_aborts_on_cancel()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var otherPath = SaveSampleProject(scope, "other.annotator.json", "otherClass");
         var ui = new StubUserInteractionService { UnsavedChangesResult = UnsavedChangesChoice.Cancel };
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AttachServices(new StubFileDialogService { LoadProjectPath = otherPath }, ui);
         vm.AddClassCommand.Execute(null);
 
@@ -44,10 +44,10 @@ public class UnsavedChangesGuardTests
     [AvaloniaFact]
     public async Task Load_project_when_dirty_loads_new_project_on_discard()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var otherPath = SaveSampleProject(scope, "other.annotator.json", "otherClass");
         var ui = new StubUserInteractionService { UnsavedChangesResult = UnsavedChangesChoice.Discard };
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AttachServices(new StubFileDialogService { LoadProjectPath = otherPath }, ui);
         vm.AddClassCommand.Execute(null);
 
@@ -64,11 +64,11 @@ public class UnsavedChangesGuardTests
     [AvaloniaFact]
     public async Task Load_project_when_dirty_saves_before_loading_on_save()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var currentSavePath = InMemoryFileSystem.PreparePath(scope.FileSystem, "current.annotator.json");
         var otherPath = SaveSampleProject(scope, "other.annotator.json", "otherClass");
         var ui = new StubUserInteractionService { UnsavedChangesResult = UnsavedChangesChoice.Save };
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AttachServices(
             new StubFileDialogService
             {
@@ -83,7 +83,7 @@ public class UnsavedChangesGuardTests
 
         Assert.Equal(1, ui.ConfirmUnsavedChangesCallCount);
         Assert.True(scope.FileSystem.File.Exists(currentSavePath));
-        var (savedCurrent, _) = ProjectStore.Load(currentSavePath);
+        var (savedCurrent, _) = ProjectStore.Load(scope.FileSystem, currentSavePath);
         Assert.Single(savedCurrent.Classes);
         Assert.Equal("class0", savedCurrent.Classes[0].Name);
 
@@ -96,10 +96,10 @@ public class UnsavedChangesGuardTests
     [AvaloniaFact]
     public async Task Load_project_when_dirty_aborts_when_save_is_cancelled()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var otherPath = SaveSampleProject(scope, "other.annotator.json", "otherClass");
         var ui = new StubUserInteractionService { UnsavedChangesResult = UnsavedChangesChoice.Save };
-        var vm = new MainViewModel();
+        var vm = new MainViewModel(scope.FileSystem);
         vm.AttachServices(
             new StubFileDialogService
             {
@@ -121,9 +121,9 @@ public class UnsavedChangesGuardTests
     [AvaloniaFact]
     public async Task ConfirmDiscardOrSaveAsync_skips_prompt_when_project_is_clean()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var ui = new StubUserInteractionService { UnsavedChangesResult = UnsavedChangesChoice.Cancel };
-        var vm = new MainViewModel();
+        var vm = new MainViewModel(scope.FileSystem);
         vm.AttachServices(new StubFileDialogService(), ui);
 
         var allowed = await vm.ConfirmDiscardOrSaveAsync("Unsaved changes");
@@ -135,11 +135,11 @@ public class UnsavedChangesGuardTests
     [AvaloniaFact]
     public async Task MainWindow_closing_cancels_when_dirty_and_closes_when_discarded_or_saved()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var savePath = InMemoryFileSystem.PreparePath(scope.FileSystem, "on-close.annotator.json");
         var ui = new StubUserInteractionService { UnsavedChangesResult = UnsavedChangesChoice.Cancel };
         var dialogs = new StubFileDialogService { SaveProjectPath = () => savePath };
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         var window = new MainWindow { DataContext = vm };
         var closed = false;
         var closedTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -176,10 +176,10 @@ public class UnsavedChangesGuardTests
     [AvaloniaFact]
     public async Task Import_yolo_when_dirty_aborts_on_cancel()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var yamlPath = SaveSampleYoloDataset(scope, "importedClass");
         var ui = new StubUserInteractionService { UnsavedChangesResult = UnsavedChangesChoice.Cancel };
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AttachServices(new StubFileDialogService { DataYamlPath = yamlPath }, ui);
         vm.AddClassCommand.Execute(null);
 
@@ -197,10 +197,10 @@ public class UnsavedChangesGuardTests
     [AvaloniaFact]
     public async Task Import_yolo_when_dirty_imports_on_discard()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var yamlPath = SaveSampleYoloDataset(scope, "importedClass");
         var ui = new StubUserInteractionService { UnsavedChangesResult = UnsavedChangesChoice.Discard };
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AttachServices(new StubFileDialogService { DataYamlPath = yamlPath }, ui);
         vm.ProjectFilePath = "/kept/original.annotator.json";
         vm.AddClassCommand.Execute(null);
@@ -219,11 +219,11 @@ public class UnsavedChangesGuardTests
     [AvaloniaFact]
     public async Task Import_yolo_when_dirty_saves_before_importing_on_save()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var currentSavePath = InMemoryFileSystem.PreparePath(scope.FileSystem, "current.annotator.json");
         var yamlPath = SaveSampleYoloDataset(scope, "importedClass");
         var ui = new StubUserInteractionService { UnsavedChangesResult = UnsavedChangesChoice.Save };
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AttachServices(
             new StubFileDialogService
             {
@@ -238,7 +238,7 @@ public class UnsavedChangesGuardTests
 
         Assert.Equal(1, ui.ConfirmUnsavedChangesCallCount);
         Assert.True(scope.FileSystem.File.Exists(currentSavePath));
-        var (savedCurrent, _) = ProjectStore.Load(currentSavePath);
+        var (savedCurrent, _) = ProjectStore.Load(scope.FileSystem, currentSavePath);
         Assert.Single(savedCurrent.Classes);
         Assert.Equal("class0", savedCurrent.Classes[0].Name);
 
@@ -251,10 +251,10 @@ public class UnsavedChangesGuardTests
     [AvaloniaFact]
     public async Task Import_yolo_when_dirty_aborts_when_save_is_cancelled()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var yamlPath = SaveSampleYoloDataset(scope, "importedClass");
         var ui = new StubUserInteractionService { UnsavedChangesResult = UnsavedChangesChoice.Save };
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AttachServices(
             new StubFileDialogService
             {
@@ -276,10 +276,10 @@ public class UnsavedChangesGuardTests
     [AvaloniaFact]
     public async Task Import_yolo_when_clean_skips_prompt()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var yamlPath = SaveSampleYoloDataset(scope, "importedClass");
         var ui = new StubUserInteractionService { UnsavedChangesResult = UnsavedChangesChoice.Cancel };
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AttachServices(new StubFileDialogService { DataYamlPath = yamlPath }, ui);
 
         await vm.ImportYoloCommand.ExecuteAsync(null);
@@ -291,7 +291,7 @@ public class UnsavedChangesGuardTests
         Assert.Single(vm.ImageRows);
     }
 
-    private static string SaveSampleProject(AppIoTestScope scope, string fileName, string className)
+    private static string SaveSampleProject(TestFileSystemScope scope, string fileName, string className)
     {
         var fs = scope.FileSystem;
         var imgPath = InMemoryFileSystem.PreparePath(fs, "imgs", $"{className}.png");
@@ -302,11 +302,11 @@ public class UnsavedChangesGuardTests
             Classes = { new LabelClass { Id = 0, Name = className, ColorArgb = "#FF4FC3F7" } },
             Images = { new ImageItem { AbsolutePath = imgPath } },
         };
-        ProjectStore.Save(project, projectPath);
+        ProjectStore.Save(fs, project, projectPath);
         return projectPath;
     }
 
-    private static string SaveSampleYoloDataset(AppIoTestScope scope, string className)
+    private static string SaveSampleYoloDataset(TestFileSystemScope scope, string className)
     {
         var fs = scope.FileSystem;
         var imgPath = InMemoryFileSystem.PreparePath(fs, "ds", "images", "train", $"{className}.png");

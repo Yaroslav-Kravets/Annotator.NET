@@ -22,7 +22,7 @@ public class UndoHistoryTests
     [Fact]
     public void Undo_and_redo_class_and_a_new_edit_clears_redo()
     {
-        var vm = new MainViewModel();
+        var vm = new MainViewModel(InMemoryFileSystem.Create());
         Assert.False(vm.UndoCommand.CanExecute(null));
         Assert.False(vm.RedoCommand.CanExecute(null));
 
@@ -50,10 +50,10 @@ public class UndoHistoryTests
     [AvaloniaFact]
     public async Task Undo_back_to_saved_step_disables_save()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var imagePath = WriteFakePng(scope.FileSystem);
         var projectPath = InMemoryFileSystem.PreparePath(scope.FileSystem, "projects", $"undo-{Guid.NewGuid():N}.annotator.json");
-        var vm = new MainViewModel();
+        var vm = new MainViewModel(scope.FileSystem);
         vm.AttachServices(new StubFileDialogService(), new StubUserInteractionService());
         vm.AddImages(new[] { imagePath });
         vm.ProjectFilePath = projectPath;
@@ -72,9 +72,9 @@ public class UndoHistoryTests
     [Fact]
     public async Task Save_undo_then_branching_edit_keeps_project_dirty_and_save_enabled()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var projectPath = InMemoryFileSystem.PreparePath(scope.FileSystem, "branching.annotator.json");
-        var vm = new MainViewModel();
+        var vm = new MainViewModel(scope.FileSystem);
         vm.AttachServices(new StubFileDialogService(), new StubUserInteractionService());
         vm.ProjectFilePath = projectPath;
 
@@ -113,9 +113,9 @@ public class UndoHistoryTests
     [AvaloniaFact]
     public async Task Undo_restores_annotation_and_geometry()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var imagePath = WriteFakePng(scope.FileSystem);
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AddImages(new[] { imagePath });
         await vm.WaitForImageLoadAsync();
         var ann = new Annotation
@@ -141,9 +141,9 @@ public class UndoHistoryTests
     [AvaloniaFact]
     public async Task Undo_and_redo_added_images()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var imagePath = WriteFakePng(scope.FileSystem);
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AddImages(new[] { imagePath });
         await vm.WaitForImageLoadAsync();
         Assert.Single(vm.ImageRows);
@@ -163,9 +163,9 @@ public class UndoHistoryTests
     [AvaloniaFact]
     public async Task Undo_remove_image_restores_its_annotations()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var imagePath = WriteFakePng(scope.FileSystem);
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AttachServices(new StubFileDialogService(), new StubUserInteractionService { ConfirmResult = true });
         vm.AddImages(new[] { imagePath });
         await vm.WaitForImageLoadAsync();
@@ -189,10 +189,10 @@ public class UndoHistoryTests
     [AvaloniaFact]
     public async Task Undo_remove_selects_the_restored_image()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var first = WriteFakePng(scope.FileSystem);
         var second = WriteFakePng(scope.FileSystem);
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AttachServices(new StubFileDialogService(), new StubUserInteractionService { ConfirmResult = true });
         vm.AddImages(new[] { first });
         vm.AddImages(new[] { second });
@@ -217,10 +217,10 @@ public class UndoHistoryTests
     [AvaloniaFact]
     public async Task Redo_added_image_selects_the_restored_image()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var first = WriteFakePng(scope.FileSystem);
         var second = WriteFakePng(scope.FileSystem);
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AddImages(new[] { first });
         vm.AddImages(new[] { second });
         await vm.WaitForImageLoadAsync();
@@ -238,9 +238,9 @@ public class UndoHistoryTests
     [AvaloniaFact]
     public async Task Undo_and_redo_annotation_class_change()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var imagePath = WriteFakePng(scope.FileSystem);
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AddImages(new[] { imagePath });
         await vm.WaitForImageLoadAsync();
         vm.CommitAnnotation(new Annotation
@@ -266,11 +266,11 @@ public class UndoHistoryTests
     [AvaloniaFact]
     public async Task Undo_import_restores_images_annotations_and_project_path()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var imagePath = WriteFakePng(scope.FileSystem);
         var dataset = WriteTinyDataset(scope.FileSystem);
         var projectPath = InMemoryFileSystem.PreparePath(scope.FileSystem, "projects", $"kept-{Guid.NewGuid():N}.annotator.json");
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AttachServices(new StubFileDialogService { DataYamlPath = dataset }, new StubUserInteractionService());
         vm.ProjectFilePath = projectPath;
         vm.AddImages(new[] { imagePath });
@@ -314,7 +314,7 @@ public class UndoHistoryTests
     [AvaloniaFact]
     public async Task Undo_back_to_saved_post_import_step_preserves_project_file_path_and_clean_state()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var imagePath = WriteFakePng(scope.FileSystem);
         var dataset = WriteTinyDataset(scope.FileSystem);
         var oldPath = InMemoryFileSystem.PreparePath(scope.FileSystem, "projects", $"old-{Guid.NewGuid():N}.annotator.json");
@@ -330,7 +330,7 @@ public class UndoHistoryTests
             },
         };
 
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AttachServices(dialogs, new StubUserInteractionService());
         vm.ProjectFilePath = oldPath;
         vm.AddImages(new[] { imagePath });
@@ -387,7 +387,7 @@ public class UndoHistoryTests
     [AvaloniaFact]
     public async Task Save_later_step_after_import_then_undo_past_import_and_redo_preserves_project_path()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var imagePath = WriteFakePng(scope.FileSystem);
         var dataset = WriteTinyDataset(scope.FileSystem);
         var oldPath = InMemoryFileSystem.PreparePath(scope.FileSystem, "projects", $"old-{Guid.NewGuid():N}.annotator.json");
@@ -398,7 +398,7 @@ public class UndoHistoryTests
             SaveProjectPath = () => fooPath,
         };
 
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AttachServices(dialogs, new StubUserInteractionService());
         vm.ProjectFilePath = oldPath;
         vm.AddImages(new[] { imagePath });
@@ -447,7 +447,7 @@ public class UndoHistoryTests
     [AvaloniaFact]
     public async Task Import_from_unsaved_project_save_then_undo_across_import_restores_null_path()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var imagePath = WriteFakePng(scope.FileSystem);
         var dataset = WriteTinyDataset(scope.FileSystem);
         var fooPath = InMemoryFileSystem.PreparePath(scope.FileSystem, "projects", $"foo-{Guid.NewGuid():N}.annotator.json");
@@ -457,7 +457,7 @@ public class UndoHistoryTests
             SaveProjectPath = () => fooPath,
         };
 
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AttachServices(dialogs, new StubUserInteractionService());
         vm.AddImages(new[] { imagePath });
         await vm.WaitForImageLoadAsync();
@@ -567,10 +567,10 @@ public class UndoHistoryTests
     [AvaloniaFact]
     public async Task Blocked_image_switch_keeps_the_current_image()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var first = WriteFakePng(scope.FileSystem);
         var second = WriteFakePng(scope.FileSystem);
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AddImages(new[] { first, second });
         await vm.WaitForImageLoadAsync();
         Assert.Equal(first, vm.SelectedRow!.Item.AbsolutePath);
@@ -593,9 +593,9 @@ public class UndoHistoryTests
     [AvaloniaFact]
     public async Task Blocked_undo_does_not_change_the_project()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var imagePath = WriteFakePng(scope.FileSystem);
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AddImages(new[] { imagePath });
         await vm.WaitForImageLoadAsync();
         vm.AddClassCommand.Execute(null);
@@ -630,9 +630,9 @@ public class UndoHistoryTests
     [AvaloniaFact]
     public async Task Undo_creating_selected_class_falls_back_selected_class_to_remaining_class()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var imagePath = WriteFakePng(scope.FileSystem);
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AddImages(new[] { imagePath });
         await vm.WaitForImageLoadAsync();
         Assert.Single(vm.Classes);
@@ -655,16 +655,16 @@ public class UndoHistoryTests
         });
 
         Assert.Equal(baseId, vm.SelectedRow!.Item.Annotations[0].ClassId);
-        Assert.True(ProjectValidator.Validate(vm.Project).IsValid);
+        Assert.True(ProjectValidator.Validate(InMemoryFileSystem.Create(), vm.Project).IsValid);
     }
 
     [AvaloniaFact]
     public async Task Undo_and_redo_annotation_preserves_current_bitmap_without_redecoding()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var first = WriteFakePng(scope.FileSystem);
         var second = WriteFakePng(scope.FileSystem);
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AddImages(new[] { first, second });
         vm.SelectedRow = vm.ImageRows[1];
         await vm.WaitForImageLoadAsync();
@@ -796,10 +796,10 @@ public class UndoHistoryTests
     [AvaloniaFact]
     public async Task Scoped_annotation_drag_shares_unchanged_images_and_preserves_image_rows_on_undo()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var first = WriteFakePng(scope.FileSystem);
         var second = WriteFakePng(scope.FileSystem);
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AddImages(new[] { first, second });
         vm.SelectedRow = vm.ImageRows[1];
         await vm.WaitForImageLoadAsync();
@@ -842,9 +842,9 @@ public class UndoHistoryTests
     [AvaloniaFact]
     public async Task CancelAnnotationEdit_and_noop_CommitAnnotationEdit_do_not_record_history()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var imagePath = WriteFakePng(scope.FileSystem);
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AddImages(new[] { imagePath });
         await vm.WaitForImageLoadAsync();
         vm.CommitAnnotation(new Annotation

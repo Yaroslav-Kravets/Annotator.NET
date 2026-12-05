@@ -8,34 +8,33 @@ namespace Annotator.NET.Services;
 
 using System.IO.Abstractions;
 
-internal static class AppIo
+internal static class AtomicFileWriter
 {
-    public static IFileSystem FileSystem { get; set; } = new System.IO.Abstractions.FileSystem();
-
     public static void WriteAllTextAtomic(
+        IFileSystem fileSystem,
         string path,
         string content,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(fileSystem);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         ArgumentNullException.ThrowIfNull(content);
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        var fs = FileSystem;
-        var directory = fs.Path.GetDirectoryName(path);
-        var fileName = fs.Path.GetFileName(path);
+        var directory = fileSystem.Path.GetDirectoryName(path);
+        var fileName = fileSystem.Path.GetFileName(path);
         var tempName = $".{fileName}.{Guid.NewGuid():N}.tmp";
         var tempPath = string.IsNullOrEmpty(directory)
             ? tempName
-            : fs.Path.Combine(directory, tempName);
+            : fileSystem.Path.Combine(directory, tempName);
 
         var moved = false;
         try
         {
-            fs.File.WriteAllText(tempPath, content);
+            fileSystem.File.WriteAllText(tempPath, content);
             cancellationToken.ThrowIfCancellationRequested();
-            fs.File.Move(tempPath, path, overwrite: true);
+            fileSystem.File.Move(tempPath, path, overwrite: true);
             moved = true;
         }
         finally
@@ -44,9 +43,9 @@ internal static class AppIo
             {
                 try
                 {
-                    if (fs.File.Exists(tempPath))
+                    if (fileSystem.File.Exists(tempPath))
                     {
-                        fs.File.Delete(tempPath);
+                        fileSystem.File.Delete(tempPath);
                     }
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)

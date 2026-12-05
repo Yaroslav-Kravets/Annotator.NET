@@ -6,6 +6,7 @@
 
 namespace Annotator.NET.Services;
 
+using System.IO.Abstractions;
 using Annotator.NET.Models;
 
 public static class ProjectValidator
@@ -13,10 +14,12 @@ public static class ProjectValidator
     private const double BoundsEpsilon = 1e-9;
 
     public static ValidationResult Validate(
+        IFileSystem fileSystem,
         AnnotationProject project,
         IProgress<OperationProgress>? progress = null,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(fileSystem);
         ArgumentNullException.ThrowIfNull(project);
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -74,7 +77,7 @@ public static class ProjectValidator
                 firstImageIndexByPath.Add(img.AbsolutePath, i);
             }
 
-            if (!AppIo.FileSystem.File.Exists(img.AbsolutePath))
+            if (!fileSystem.File.Exists(img.AbsolutePath))
             {
                 result.AddWarning($"{label}: file not found on disk.");
             }

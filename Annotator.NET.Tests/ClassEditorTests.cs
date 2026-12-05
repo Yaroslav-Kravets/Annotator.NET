@@ -113,7 +113,7 @@ public class ClassEditorTests
     [AvaloniaFact]
     public void Apply_edited_classes_updates_name_and_color_and_undo_restores()
     {
-        var vm = new MainViewModel();
+        var vm = new MainViewModel(InMemoryFileSystem.Create());
         vm.AddClassCommand.Execute(null);
         var id = vm.Classes[0].Id;
         var originalName = vm.Classes[0].Name;
@@ -137,7 +137,7 @@ public class ClassEditorTests
     [AvaloniaFact]
     public void Apply_same_classes_does_not_mark_dirty()
     {
-        var vm = new MainViewModel();
+        var vm = new MainViewModel(InMemoryFileSystem.Create());
         vm.AddClassCommand.Execute(null);
         vm.MarkProjectClean();
         var current = vm.Classes[0];
@@ -153,16 +153,17 @@ public class ClassEditorTests
     [AvaloniaFact]
     public async Task Import_classes_merge_replaces_entries_sorts_by_id_and_notifies_collection_changed()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var path = InMemoryFileSystem.PreparePath(scope.FileSystem, "merge.annotator-classes.json");
         ClassStore.Save(
+            scope.FileSystem,
             [
                 new LabelClass { Id = 2, Name = "wasp", ColorArgb = "#FFABCDEF" },
                 new LabelClass { Id = 0, Name = "bee", ColorArgb = "#FF010203" },
             ],
             path);
 
-        var vm = new MainViewModel();
+        var vm = new MainViewModel(scope.FileSystem);
         vm.AttachServices(
             new StubFileDialogService { LoadClassesPath = path },
             new StubUserInteractionService { ClassImportResult = ClassImportChoice.Merge });
@@ -189,15 +190,16 @@ public class ClassEditorTests
     [AvaloniaFact]
     public async Task Import_classes_replace_replaces_all_classes_and_syncs_selected_class()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var path = InMemoryFileSystem.PreparePath(scope.FileSystem, "replace.annotator-classes.json");
         ClassStore.Save(
+            scope.FileSystem,
             [
                 new LabelClass { Id = 5, Name = "flower", ColorArgb = "#FF112233" },
             ],
             path);
 
-        var vm = new MainViewModel();
+        var vm = new MainViewModel(scope.FileSystem);
         vm.AttachServices(
             new StubFileDialogService { LoadClassesPath = path },
             new StubUserInteractionService { ClassImportResult = ClassImportChoice.Replace });
@@ -215,9 +217,10 @@ public class ClassEditorTests
     [AvaloniaFact]
     public async Task Import_classes_cancel_preserves_existing_classes_path_and_history()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var path = InMemoryFileSystem.PreparePath(scope.FileSystem, "cancel.annotator-classes.json");
         ClassStore.Save(
+            scope.FileSystem,
             [
                 new LabelClass { Id = 0, Name = "overwritten", ColorArgb = "#FF010203" },
                 new LabelClass { Id = 2, Name = "added", ColorArgb = "#FFABCDEF" },
@@ -225,7 +228,7 @@ public class ClassEditorTests
             path);
 
         var ui = new StubUserInteractionService { ClassImportResult = ClassImportChoice.Cancel };
-        var vm = new MainViewModel();
+        var vm = new MainViewModel(scope.FileSystem);
         vm.AttachServices(new StubFileDialogService { LoadClassesPath = path }, ui);
         vm.AddClassCommand.Execute(null);
         var originalClass = vm.Classes[0];

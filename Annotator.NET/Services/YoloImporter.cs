@@ -15,14 +15,16 @@ using YamlDotNet.RepresentationModel;
 public static class YoloImporter
 {
     public static (AnnotationProject Project, ValidationResult Validation) ImportFromDataYaml(
+        IFileSystem fileSystem,
         string dataYamlPath,
         IProgress<OperationProgress>? progress = null,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(fileSystem);
         ArgumentException.ThrowIfNullOrWhiteSpace(dataYamlPath);
 
         cancellationToken.ThrowIfCancellationRequested();
-        var fs = AppIo.FileSystem;
+        var fs = fileSystem;
         var fullYamlPath = fs.Path.GetFullPath(dataYamlPath);
         if (!fs.File.Exists(fullYamlPath))
         {
@@ -293,7 +295,7 @@ public static class YoloImporter
             }
 
             var validImages = new List<string>();
-            foreach (var file in ImageFileScanner.FromFolder(dir, cancellationToken))
+            foreach (var file in ImageFileScanner.FromFolder(fs, dir, cancellationToken))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (fs.FileInfo.New(file).Length == 0)
@@ -361,7 +363,7 @@ public static class YoloImporter
             var path = fs.Path.IsPathRooted(trimmed)
                 ? fs.Path.GetFullPath(trimmed)
                 : fs.Path.GetFullPath(fs.Path.Combine(datasetRoot, trimmed));
-            if (!ImageFileScanner.IsSupportedImagePath(path))
+            if (!ImageFileScanner.IsSupportedImagePath(fs, path))
             {
                 validation.AddWarning($"{listName}, line {i + 1}: skipped unsupported image file '{trimmed}'.");
                 continue;

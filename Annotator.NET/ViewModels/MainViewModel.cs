@@ -20,6 +20,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private const string ImageSwitchBlockedMessage =
         "Finish the polygon with Enter, or cancel it with Esc, before switching images.";
 
+    private readonly IFileSystem fileSystem;
     private readonly ProjectHistory history;
     private IFileDialogService? dialogs;
     private IUserInteractionService? ui;
@@ -41,8 +42,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     public AnnotationProject Project { get; } = new();
 
-    public MainViewModel()
+    public MainViewModel(IFileSystem fileSystem)
     {
+        ArgumentNullException.ThrowIfNull(fileSystem);
+        this.fileSystem = fileSystem;
         this.history = new ProjectHistory(this.Project);
     }
 
@@ -609,7 +612,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 return;
             }
 
-            var files = ImageFileScanner.FromFiles(picked).ToList();
+            var files = ImageFileScanner.FromFiles(this.fileSystem, picked).ToList();
             this.AddImages(files);
         });
     }
@@ -633,7 +636,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             var (completed, files) = await this.RunBusyAsync(
                 "Scanning folder...",
                 cancellable: true,
-                (_, ct) => Task.Run(() => ImageFileScanner.FromFolder(folder, ct).ToList(), ct));
+                (_, ct) => Task.Run(() => ImageFileScanner.FromFolder(this.fileSystem, folder, ct).ToList(), ct));
             if (completed && files is not null)
             {
                 this.AddImages(files);
@@ -732,7 +735,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             var (completed, _) = await this.RunBusyAsync(
                 "Saving project...",
                 cancellable: false,
-                (_, ct) => Task.Run(() => ProjectStore.Save(snapshot, targetPath, ct), ct));
+                (_, ct) => Task.Run(() => ProjectStore.Save(this.fileSystem, snapshot, targetPath, ct), ct));
             if (!completed)
             {
                 return;
@@ -771,7 +774,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             var (completed, loadedResult) = await this.RunBusyAsync(
                 "Loading project...",
                 cancellable: true,
-                (progress, ct) => Task.Run(() => ProjectStore.Load(path, progress, ct), ct));
+                (progress, ct) => Task.Run(() => ProjectStore.Load(this.fileSystem, path, progress, ct), ct));
             if (!completed)
             {
                 return;
@@ -816,7 +819,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             var (completed, _) = await this.RunBusyAsync(
                 "Exporting classes...",
                 cancellable: false,
-                (_, ct) => Task.Run(() => ClassStore.Save(snapshot, path, ct), ct));
+                (_, ct) => Task.Run(() => ClassStore.Save(this.fileSystem, snapshot, path, ct), ct));
             if (!completed)
             {
                 return;
@@ -847,7 +850,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             var (completed, loadedResult) = await this.RunBusyAsync(
                 "Importing classes...",
                 cancellable: true,
-                (_, ct) => Task.Run(() => ClassStore.Load(path, ct), ct));
+                (_, ct) => Task.Run(() => ClassStore.Load(this.fileSystem, path, ct), ct));
             if (!completed)
             {
                 return;
@@ -911,7 +914,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             var (checkCompleted, missing) = await this.RunBusyAsync(
                 "Checking images...",
                 cancellable: true,
-                (progress, ct) => Task.Run(() => YoloExporter.FindMissingImages(checkSnapshot, progress, ct), ct));
+                (progress, ct) => Task.Run(() => YoloExporter.FindMissingImages(this.fileSystem, checkSnapshot, progress, ct), ct));
             if (!checkCompleted || missing is null)
             {
                 return;
@@ -953,7 +956,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 "Exporting YOLO dataset...",
                 cancellable: true,
                 (progress, ct) => Task.Run(
-                    () => YoloExporter.Export(exportSnapshot, folder, skipMissingImages: skipMissing, progress, ct),
+                    () => YoloExporter.Export(this.fileSystem, exportSnapshot, folder, skipMissingImages: skipMissing, progress, ct),
                     ct));
             if (!exportCompleted)
             {
@@ -990,7 +993,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             var (completed, importResult) = await this.RunBusyAsync(
                 "Importing YOLO dataset...",
                 cancellable: true,
-                (progress, ct) => Task.Run(() => YoloImporter.ImportFromDataYaml(yaml, progress, ct), ct));
+                (progress, ct) => Task.Run(() => YoloImporter.ImportFromDataYaml(this.fileSystem, yaml, progress, ct), ct));
             if (!completed)
             {
                 return;
@@ -1455,7 +1458,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         CancellationTokenSource cts,
         string loadingStatus)
     {
-        var fs = AppIo.FileSystem;
+        var fs = this.fileSystem;
         var fileName = fs.Path.GetFileName(path);
         var decodeBitmap = this.DecodeBitmap;
         ImageLoadOutcome? outcome = null;
@@ -1621,7 +1624,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         var idx = this.SelectedRow is null ? 0 : this.ImageRows.IndexOf(this.SelectedRow) + 1;
         if (this.IsLoadingImage && this.loadingBitmapPath is not null)
         {
-            var loadingName = AppIo.FileSystem.Path.GetFileName(this.loadingBitmapPath);
+            var loadingName = this.fileSystem.Path.GetFileName(this.loadingBitmapPath);
             this.StatusText = $"{idx} / {this.ImageRows.Count} — Loading {loadingName}...";
             return;
         }
@@ -1663,7 +1666,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         this.missingCheckCts ??= new CancellationTokenSource();
         var ct = this.missingCheckCts.Token;
-        var fs = AppIo.FileSystem;
+        var fs = this.fileSystem;
         var checkTask = this.CheckMissingRowsCoreAsync(fs, rows, ct);
         this.missingCheckTask = this.missingCheckTask.IsCompleted
             ? checkTask

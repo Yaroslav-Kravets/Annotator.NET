@@ -175,11 +175,11 @@ public class AnnotationCanvasLifecycleTests
     [AvaloniaFact]
     public async Task Selection_stays_two_way_synchronized_after_canvas_click()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var imagePath = InMemoryFileSystem.PreparePath(scope.FileSystem, "sample.png");
         scope.FileSystem.File.WriteAllBytes(imagePath, TinyPng);
 
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         var window = new MainWindow { DataContext = vm };
         window.Show();
         Dispatcher.UIThread.RunJobs();

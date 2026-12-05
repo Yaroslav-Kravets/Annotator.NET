@@ -6,6 +6,7 @@
 
 namespace Annotator.NET.Services;
 
+using System.IO.Abstractions;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Annotator.NET.Models;
@@ -20,10 +21,12 @@ public static class ClassStore
     };
 
     public static void Save(
+        IFileSystem fileSystem,
         IReadOnlyList<LabelClass> classes,
         string path,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(fileSystem);
         ArgumentNullException.ThrowIfNull(classes);
         ArgumentNullException.ThrowIfNull(path);
 
@@ -32,13 +35,15 @@ public static class ClassStore
         var file = new ClassListFile { Classes = classes.ToList() };
         var json = JsonSerializer.Serialize(file, Options);
         cancellationToken.ThrowIfCancellationRequested();
-        AppIo.WriteAllTextAtomic(path, json, cancellationToken);
+        AtomicFileWriter.WriteAllTextAtomic(fileSystem, path, json, cancellationToken);
     }
 
     public static (ClassListFile File, ValidationResult Validation) Load(
+        IFileSystem fileSystem,
         string path,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(fileSystem);
         ArgumentNullException.ThrowIfNull(path);
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -46,7 +51,7 @@ public static class ClassStore
         ClassListFile file;
         try
         {
-            var text = AppIo.FileSystem.File.ReadAllText(path);
+            var text = fileSystem.File.ReadAllText(path);
             cancellationToken.ThrowIfCancellationRequested();
             file = JsonSerializer.Deserialize<ClassListFile>(text, Options)
                    ?? new ClassListFile();

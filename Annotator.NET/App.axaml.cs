@@ -10,6 +10,7 @@ using Annotator.NET.ViewModels;
 using Annotator.NET.Views;
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
+using System.IO.Abstractions;
 using Avalonia.Markup.Xaml;
 
 public partial class App : Application
@@ -20,7 +21,8 @@ public partial class App : Application
     {
         if (this.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            var vm = new MainViewModel();
+            IFileSystem fileSystem = new FileSystem();
+            var vm = new MainViewModel(fileSystem);
             var main = new MainWindow
             {
                 DataContext = vm,

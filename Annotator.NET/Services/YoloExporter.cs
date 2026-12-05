@@ -14,14 +14,16 @@ using YamlDotNet.Serialization.NamingConventions;
 public static class YoloExporter
 {
     public static IReadOnlyList<ImageItem> FindMissingImages(
+        IFileSystem fileSystem,
         AnnotationProject project,
         IProgress<OperationProgress>? progress = null,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(fileSystem);
         ArgumentNullException.ThrowIfNull(project);
 
         cancellationToken.ThrowIfCancellationRequested();
-        var fs = AppIo.FileSystem;
+        var fs = fileSystem;
         var missing = new List<ImageItem>();
         for (var i = 0; i < project.Images.Count; i++)
         {
@@ -42,17 +44,19 @@ public static class YoloExporter
     }
 
     public static void Export(
+        IFileSystem fileSystem,
         AnnotationProject project,
         string rootFolder,
         bool skipMissingImages = false,
         IProgress<OperationProgress>? progress = null,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(fileSystem);
         ArgumentNullException.ThrowIfNull(project);
         ArgumentException.ThrowIfNullOrWhiteSpace(rootFolder);
 
         cancellationToken.ThrowIfCancellationRequested();
-        var fs = AppIo.FileSystem;
+        var fs = fileSystem;
         var detectRoot = fs.Path.Combine(rootFolder, "detect");
         var segmentRoot = fs.Path.Combine(rootFolder, "segment");
         var entries = BuildExportPlan(fs, project.Images, detectRoot, segmentRoot, skipMissingImages, cancellationToken);
@@ -67,9 +71,9 @@ public static class YoloExporter
         try
         {
             createdDetect = true;
-            ExportDataset(entries, classMap, detectRoot, detect: true, totalSteps, ref completed, progress, cancellationToken);
+            ExportDataset(fs, entries, classMap, detectRoot, detect: true, totalSteps, ref completed, progress, cancellationToken);
             createdSegment = true;
-            ExportDataset(entries, classMap, segmentRoot, detect: false, totalSteps, ref completed, progress, cancellationToken);
+            ExportDataset(fs, entries, classMap, segmentRoot, detect: false, totalSteps, ref completed, progress, cancellationToken);
         }
         catch (OperationCanceledException)
         {
@@ -218,6 +222,7 @@ public static class YoloExporter
     }
 
     private static void ExportDataset(
+        IFileSystem fs,
         IReadOnlyList<ExportEntry> entries,
         ClassExportMap classMap,
         string datasetRoot,
@@ -227,7 +232,7 @@ public static class YoloExporter
         IProgress<OperationProgress>? progress,
         CancellationToken cancellationToken)
     {
-        var fs = AppIo.FileSystem;
+        ArgumentNullException.ThrowIfNull(fs);
         var destImageDir = fs.Path.Combine(datasetRoot, "images", "train");
         var labelDir = fs.Path.Combine(datasetRoot, "labels", "train");
         fs.Directory.CreateDirectory(destImageDir);
@@ -238,7 +243,7 @@ public static class YoloExporter
         {
             cancellationToken.ThrowIfCancellationRequested();
             var destImage = fs.Path.Combine(destImageDir, entry.DestImageFileName);
-            CopyImage(entry.Image.AbsolutePath, destImage);
+            CopyImage(fs, entry.Image.AbsolutePath, destImage);
 
             var labelPath = fs.Path.Combine(labelDir, entry.LabelStem + ".txt");
             var lines = BuildLabelLines(entry.Image, classMap.ClassIdToExportIndex, detect);
@@ -252,7 +257,7 @@ public static class YoloExporter
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        WriteDataYaml(datasetRoot, classMap.ExportNames);
+        WriteDataYaml(fs, datasetRoot, classMap.ExportNames);
     }
 
     private static void TryDeleteDirectory(IFileSystem fs, string path)
@@ -311,9 +316,9 @@ public static class YoloExporter
         return lines;
     }
 
-    private static void WriteDataYaml(string datasetRoot, Dictionary<int, string> names)
+    private static void WriteDataYaml(IFileSystem fs, string datasetRoot, Dictionary<int, string> names)
     {
-        var fs = AppIo.FileSystem;
+        ArgumentNullException.ThrowIfNull(fs);
         var dict = new Dictionary<string, object?>
         {
             ["path"] = ".",
@@ -329,9 +334,9 @@ public static class YoloExporter
         fs.File.WriteAllText(fs.Path.Combine(datasetRoot, "data.yaml"), serializer.Serialize(dict));
     }
 
-    private static void CopyImage(string source, string dest)
+    private static void CopyImage(IFileSystem fs, string source, string dest)
     {
-        var fs = AppIo.FileSystem;
+        ArgumentNullException.ThrowIfNull(fs);
         fs.File.Copy(source, dest, overwrite: true);
     }
 

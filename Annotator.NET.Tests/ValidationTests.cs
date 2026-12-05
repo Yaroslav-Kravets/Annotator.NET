@@ -44,17 +44,17 @@ public class ValidationTests
                 },
             ],
         };
-        var vr = ProjectValidator.Validate(p);
+        var vr = ProjectValidator.Validate(InMemoryFileSystem.Create(), p);
         Assert.False(vr.IsValid);
     }
 
     [Fact]
     public void ClassStore_round_trip()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var path = InMemoryFileSystem.PreparePath(scope.FileSystem, "labels.annotator-classes.json");
-        ClassStore.Save([new LabelClass { Id = 0, Name = "bee", ColorArgb = "#FF4FC3F7" }], path);
-        var (file, vr) = ClassStore.Load(path);
+        ClassStore.Save(scope.FileSystem, [new LabelClass { Id = 0, Name = "bee", ColorArgb = "#FF4FC3F7" }], path);
+        var (file, vr) = ClassStore.Load(scope.FileSystem, path);
         Assert.True(vr.IsValid);
         Assert.Single(file.Classes);
         Assert.Equal("bee", file.Classes[0].Name);
@@ -63,14 +63,14 @@ public class ValidationTests
     [Fact]
     public void ProjectStore_rejects_wrong_extension()
     {
-        var ex = Assert.Throws<ProjectValidationException>(() => ProjectStore.Load("/tmp/foo.json"));
+        var ex = Assert.Throws<ProjectValidationException>(() => ProjectStore.Load(InMemoryFileSystem.Create(), "/tmp/foo.json"));
         Assert.Contains("annotator.json", ex.Message);
     }
 
     [Fact]
-    public void ProjectValidator_uses_AppIo_filesystem_for_image_existence_warning()
+    public void ProjectValidator_uses_injected_filesystem_for_image_existence_warning()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var existingPath = InMemoryFileSystem.PreparePath(scope.FileSystem, "imgs", "present.png");
         scope.FileSystem.File.WriteAllBytes(existingPath, [1, 2, 3]);
         var missingPath = InMemoryFileSystem.UnderRoot(scope.FileSystem, "imgs", "missing.png");
@@ -85,7 +85,7 @@ public class ValidationTests
             ],
         };
 
-        var result = ProjectValidator.Validate(project);
+        var result = ProjectValidator.Validate(scope.FileSystem, project);
 
         Assert.True(result.IsValid);
         Assert.Single(result.Warnings);
@@ -95,7 +95,7 @@ public class ValidationTests
     [Fact]
     public void ProjectStore_load_rejects_null_arrays_and_null_elements_without_throwing()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var fs = scope.FileSystem;
 
         var nullElementsPath = InMemoryFileSystem.PreparePath(fs, "null-elements.annotator.json");
@@ -108,7 +108,7 @@ public class ValidationTests
             """;
         fs.File.WriteAllText(nullElementsPath, nullElementsJson);
 
-        var ex1 = Assert.Throws<ProjectValidationException>(() => ProjectStore.Load(nullElementsPath));
+        var ex1 = Assert.Throws<ProjectValidationException>(() => ProjectStore.Load(fs, nullElementsPath));
         Assert.NotEmpty(ex1.Result.Errors);
 
         var nullPropsPath = InMemoryFileSystem.PreparePath(fs, "null-props.annotator.json");
@@ -127,21 +127,22 @@ public class ValidationTests
             """;
         fs.File.WriteAllText(nullPropsPath, nullPropsJson);
 
-        var ex2 = Assert.Throws<ProjectValidationException>(() => ProjectStore.Load(nullPropsPath));
+        var ex2 = Assert.Throws<ProjectValidationException>(() => ProjectStore.Load(fs, nullPropsPath));
         Assert.True(ex2.Result.Errors.Count >= 2);
     }
 
     [Fact]
     public void ProjectValidator_rejects_negative_class_id_and_null_project()
     {
-        Assert.Throws<ArgumentNullException>(() => ProjectValidator.Validate(null!));
+        Assert.Throws<ArgumentNullException>(() => ProjectValidator.Validate(null!, new AnnotationProject()));
+        Assert.Throws<ArgumentNullException>(() => ProjectValidator.Validate(InMemoryFileSystem.Create(), null!));
 
         var project = new AnnotationProject
         {
             Classes = [new LabelClass { Id = -1, Name = "bad", ColorArgb = "#FF4FC3F7" }],
         };
 
-        var result = ProjectValidator.Validate(project);
+        var result = ProjectValidator.Validate(InMemoryFileSystem.Create(), project);
 
         Assert.False(result.IsValid);
         Assert.Contains(result.Errors, e => e.Contains("-1", StringComparison.Ordinal));
@@ -152,7 +153,7 @@ public class ValidationTests
     {
         Assert.Throws<ArgumentNullException>(() => ClassListValidator.Validate(null!));
 
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var path = InMemoryFileSystem.PreparePath(scope.FileSystem, "null-class.annotator-classes.json");
         var json = """
             {
@@ -162,7 +163,7 @@ public class ValidationTests
             """;
         scope.FileSystem.File.WriteAllText(path, json);
 
-        var ex = Assert.Throws<ProjectValidationException>(() => ClassStore.Load(path));
+        var ex = Assert.Throws<ProjectValidationException>(() => ClassStore.Load(scope.FileSystem, path));
         Assert.NotEmpty(ex.Result.Errors);
     }
 
@@ -228,7 +229,7 @@ public class ValidationTests
             ],
         };
 
-        var result = ProjectValidator.Validate(project);
+        var result = ProjectValidator.Validate(InMemoryFileSystem.Create(), project);
 
         Assert.False(result.IsValid);
         Assert.Contains(result.Errors, e => e.Contains("polygon area must be positive", StringComparison.Ordinal));
@@ -264,7 +265,7 @@ public class ValidationTests
             ],
         };
 
-        var result = ProjectValidator.Validate(project);
+        var result = ProjectValidator.Validate(InMemoryFileSystem.Create(), project);
 
         Assert.False(result.IsValid);
         Assert.Contains(result.Errors, e => e.Contains("bounds", StringComparison.Ordinal));
@@ -300,7 +301,7 @@ public class ValidationTests
             ],
         };
 
-        var result = ProjectValidator.Validate(project);
+        var result = ProjectValidator.Validate(InMemoryFileSystem.Create(), project);
 
         Assert.True(result.IsValid);
     }
@@ -315,7 +316,7 @@ public class ValidationTests
             Classes = [new LabelClass { Id = 0, Name = "cat", ColorArgb = badColor }],
         };
 
-        var result = ProjectValidator.Validate(project);
+        var result = ProjectValidator.Validate(InMemoryFileSystem.Create(), project);
 
         Assert.False(result.IsValid);
         Assert.Contains(result.Errors, e => e.Contains("colorArgb", StringComparison.Ordinal));
@@ -324,7 +325,7 @@ public class ValidationTests
     [Fact]
     public void ProjectStore_save_omits_redundant_fileName_and_load_computes_it()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var imagePath = InMemoryFileSystem.PreparePath(scope.FileSystem, "photo.png");
         scope.FileSystem.File.WriteAllBytes(imagePath, [1, 2, 3]);
         var projectPath = InMemoryFileSystem.PreparePath(scope.FileSystem, "sample.annotator.json");
@@ -334,12 +335,12 @@ public class ValidationTests
             Images = [new ImageItem { AbsolutePath = imagePath }],
         };
 
-        ProjectStore.Save(project, projectPath);
+        ProjectStore.Save(scope.FileSystem, project, projectPath);
         var json = scope.FileSystem.File.ReadAllText(projectPath);
 
         Assert.DoesNotContain("\"fileName\"", json, StringComparison.Ordinal);
 
-        var (loaded, validation) = ProjectStore.Load(projectPath);
+        var (loaded, validation) = ProjectStore.Load(scope.FileSystem, projectPath);
         Assert.True(validation.IsValid);
         Assert.Equal("photo.png", loaded.Images[0].FileName);
     }
@@ -347,7 +348,7 @@ public class ValidationTests
     [Fact]
     public void ProjectStore_load_rejects_null_polygonPoints_on_box_annotation()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var fs = scope.FileSystem;
         var imagePath = InMemoryFileSystem.PreparePath(fs, "imgs", "box.png");
         fs.File.WriteAllBytes(imagePath, [1, 2, 3]);
@@ -375,7 +376,7 @@ public class ValidationTests
             """;
         fs.File.WriteAllText(projectPath, json);
 
-        var ex = Assert.Throws<ProjectValidationException>(() => ProjectStore.Load(projectPath));
+        var ex = Assert.Throws<ProjectValidationException>(() => ProjectStore.Load(fs, projectPath));
         Assert.Contains(ex.Result.Errors, e => e.Contains("missing polygonPoints array", StringComparison.Ordinal));
     }
 
@@ -390,12 +391,14 @@ public class ValidationTests
         Assert.Throws<ArgumentException>(() => FileFormat.EnsureExtension("a.annotator.json", " "));
         Assert.Throws<ArgumentNullException>(() => FileFormat.AppendExtensionIfMissing(null!, FileFormat.ProjectExtension));
         Assert.Throws<ArgumentException>(() => FileFormat.AppendExtensionIfMissing("myproject", " "));
-        Assert.Throws<ArgumentNullException>(() => ClassStore.Save(null!, "a.annotator-classes.json"));
-        Assert.Throws<ArgumentNullException>(() => ClassStore.Save([], null!));
-        Assert.Throws<ArgumentNullException>(() => ClassStore.Load(null!));
-        Assert.Throws<ArgumentNullException>(() => ProjectStore.Save(null!, "a.annotator.json"));
-        Assert.Throws<ArgumentNullException>(() => ProjectStore.Save(new AnnotationProject(), null!));
-        Assert.Throws<ArgumentNullException>(() => ProjectStore.Load(null!));
+        Assert.Throws<ArgumentNullException>(() => ClassStore.Save(null!, [], "a.annotator-classes.json"));
+        Assert.Throws<ArgumentNullException>(() => ClassStore.Save(InMemoryFileSystem.Create(), null!, "a.annotator-classes.json"));
+        Assert.Throws<ArgumentNullException>(() => ClassStore.Save(InMemoryFileSystem.Create(), [], null!));
+        Assert.Throws<ArgumentNullException>(() => ClassStore.Load(null!, "a.annotator-classes.json"));
+        Assert.Throws<ArgumentNullException>(() => ProjectStore.Save(null!, new AnnotationProject(), "a.annotator.json"));
+        Assert.Throws<ArgumentNullException>(() => ProjectStore.Save(InMemoryFileSystem.Create(), null!, "a.annotator.json"));
+        Assert.Throws<ArgumentNullException>(() => ProjectStore.Save(InMemoryFileSystem.Create(), new AnnotationProject(), null!));
+        Assert.Throws<ArgumentNullException>(() => ProjectStore.Load(null!, "a.annotator.json"));
     }
 
     [Fact]
@@ -412,7 +415,7 @@ public class ValidationTests
             ],
         };
 
-        var result = ProjectValidator.Validate(project);
+        var result = ProjectValidator.Validate(InMemoryFileSystem.Create(), project);
 
         Assert.False(result.IsValid);
         Assert.Contains(result.Errors, e => e.Contains("duplicate absolutePath", StringComparison.Ordinal));
@@ -439,7 +442,7 @@ public class ValidationTests
             ],
         };
 
-        var result = ProjectValidator.Validate(project);
+        var result = ProjectValidator.Validate(InMemoryFileSystem.Create(), project);
 
         Assert.False(result.IsValid);
         Assert.Contains(result.Errors, e => e.Contains("duplicate annotation id", StringComparison.Ordinal));
@@ -467,7 +470,7 @@ public class ValidationTests
             ],
         };
 
-        var result = ProjectValidator.Validate(project);
+        var result = ProjectValidator.Validate(InMemoryFileSystem.Create(), project);
 
         Assert.False(result.IsValid);
         Assert.Contains(result.Errors, e => e.Contains("duplicate annotation id", StringComparison.Ordinal));
@@ -489,7 +492,7 @@ public class ValidationTests
             ],
         };
 
-        var result = ProjectValidator.Validate(project);
+        var result = ProjectValidator.Validate(InMemoryFileSystem.Create(), project);
 
         Assert.False(result.IsValid);
         Assert.Contains(result.Errors, e => e.Contains("empty annotation id", StringComparison.Ordinal));

@@ -6,6 +6,7 @@
 
 namespace Annotator.NET.Services;
 
+using System.IO.Abstractions;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Annotator.NET.Models;
@@ -20,10 +21,12 @@ public static class ProjectStore
     };
 
     public static void Save(
+        IFileSystem fileSystem,
         AnnotationProject project,
         string path,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(fileSystem);
         ArgumentNullException.ThrowIfNull(project);
         ArgumentNullException.ThrowIfNull(path);
 
@@ -31,14 +34,16 @@ public static class ProjectStore
         FileFormat.EnsureExtension(path, FileFormat.ProjectExtension);
         var json = JsonSerializer.Serialize(project, Options);
         cancellationToken.ThrowIfCancellationRequested();
-        AppIo.WriteAllTextAtomic(path, json, cancellationToken);
+        AtomicFileWriter.WriteAllTextAtomic(fileSystem, path, json, cancellationToken);
     }
 
     public static (AnnotationProject Project, ValidationResult Validation) Load(
+        IFileSystem fileSystem,
         string path,
         IProgress<OperationProgress>? progress = null,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(fileSystem);
         ArgumentNullException.ThrowIfNull(path);
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -46,7 +51,7 @@ public static class ProjectStore
         AnnotationProject project;
         try
         {
-            var text = AppIo.FileSystem.File.ReadAllText(path);
+            var text = fileSystem.File.ReadAllText(path);
             cancellationToken.ThrowIfCancellationRequested();
             project = JsonSerializer.Deserialize<AnnotationProject>(text, Options)
                       ?? new AnnotationProject();
@@ -58,7 +63,7 @@ public static class ProjectStore
             throw new ProjectValidationException(vr);
         }
 
-        var validation = ProjectValidator.Validate(project, progress, cancellationToken);
+        var validation = ProjectValidator.Validate(fileSystem, project, progress, cancellationToken);
         if (!validation.IsValid)
         {
             throw new ProjectValidationException(validation);

@@ -21,7 +21,7 @@ public class CommandAvailabilityTests
     [Fact]
     public void Fresh_session_disables_save_export_and_delete_annotation()
     {
-        var vm = new MainViewModel();
+        var vm = new MainViewModel(InMemoryFileSystem.Create());
 
         Assert.False(vm.SaveProjectCommand.CanExecute(null));
         Assert.True(vm.SaveProjectAsCommand.CanExecute(null));
@@ -39,7 +39,7 @@ public class CommandAvailabilityTests
     [Fact]
     public void Adding_class_marks_dirty_and_enables_save()
     {
-        var vm = new MainViewModel();
+        var vm = new MainViewModel(InMemoryFileSystem.Create());
         vm.AddClassCommand.Execute(null);
 
         Assert.True(vm.IsDirty);
@@ -51,7 +51,7 @@ public class CommandAvailabilityTests
     [Fact]
     public void Export_classes_stays_enabled_when_project_is_clean()
     {
-        var vm = new MainViewModel();
+        var vm = new MainViewModel(InMemoryFileSystem.Create());
         vm.AddClassCommand.Execute(null);
         vm.MarkProjectClean();
 
@@ -62,9 +62,9 @@ public class CommandAvailabilityTests
     [AvaloniaFact]
     public async Task Images_enable_export_and_selection_gates_delete()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var path = WriteFakePng(scope.FileSystem);
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AddImages(new[] { path });
         await vm.WaitForImageLoadAsync();
 
@@ -85,9 +85,9 @@ public class CommandAvailabilityTests
     [AvaloniaFact]
     public async Task Import_classes_disabled_while_annotations_exist()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var path = WriteFakePng(scope.FileSystem);
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AttachServices(new StubFileDialogService(), new StubUserInteractionService { ConfirmResult = true });
         vm.AddClassCommand.Execute(null);
         vm.AddImages(new[] { path });
@@ -112,10 +112,10 @@ public class CommandAvailabilityTests
     [AvaloniaFact]
     public async Task Save_to_known_path_clears_dirty_but_keeps_export_enabled()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var path = WriteFakePng(scope.FileSystem);
         var projectPath = InMemoryFileSystem.PreparePath(scope.FileSystem, "projects", $"cmd-avail-{Guid.NewGuid():N}.annotator.json");
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         var dialogs = new StubFileDialogService();
         vm.AttachServices(dialogs, new StubUserInteractionService());
         vm.AddImages(new[] { path });
@@ -132,8 +132,8 @@ public class CommandAvailabilityTests
     [AvaloniaFact]
     public async Task Remove_image_disabled_without_selection_and_requires_confirm()
     {
-        using var scope = new AppIoTestScope();
-        using var vm = new MainViewModel();
+        using var scope = new TestFileSystemScope();
+        using var vm = new MainViewModel(scope.FileSystem);
         Assert.False(vm.RemoveSelectedImageCommand.CanExecute(null));
 
         var path = WriteFakePng(scope.FileSystem);
@@ -145,9 +145,9 @@ public class CommandAvailabilityTests
     [AvaloniaFact]
     public async Task Remove_image_cancel_keeps_list()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var path = WriteFakePng(scope.FileSystem);
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AttachServices(new StubFileDialogService(), new StubUserInteractionService { ConfirmResult = false });
         vm.AddImages(new[] { path });
         await vm.WaitForImageLoadAsync();
@@ -160,9 +160,9 @@ public class CommandAvailabilityTests
     [AvaloniaFact]
     public async Task Remove_image_confirmed_empties_project_and_marks_dirty()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var path = WriteFakePng(scope.FileSystem);
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AttachServices(new StubFileDialogService(), new StubUserInteractionService { ConfirmResult = true });
         vm.AddImages(new[] { path });
         await vm.WaitForImageLoadAsync();
@@ -180,9 +180,9 @@ public class CommandAvailabilityTests
     [AvaloniaFact]
     public async Task Previous_next_disabled_with_single_image()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var path = WriteFakePng(scope.FileSystem);
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AddImages(new[] { path });
         await vm.WaitForImageLoadAsync();
 

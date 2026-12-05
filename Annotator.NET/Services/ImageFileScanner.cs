@@ -6,6 +6,8 @@
 
 namespace Annotator.NET.Services;
 
+using System.IO.Abstractions;
+
 public static class ImageFileScanner
 {
     private static readonly HashSet<string> Extensions = new(StringComparer.OrdinalIgnoreCase)
@@ -13,56 +15,61 @@ public static class ImageFileScanner
         ".jpg", ".jpeg", ".png", ".bmp",
     };
 
-    public static bool IsSupportedImagePath(string path)
+    public static bool IsSupportedImagePath(IFileSystem fileSystem, string path)
     {
+        ArgumentNullException.ThrowIfNull(fileSystem);
         ArgumentNullException.ThrowIfNull(path);
-        return Extensions.Contains(AppIo.FileSystem.Path.GetExtension(path));
+        return Extensions.Contains(fileSystem.Path.GetExtension(path));
     }
 
     public static IEnumerable<string> FromFolder(
+        IFileSystem fileSystem,
         string folderPath,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(fileSystem);
         ArgumentNullException.ThrowIfNull(folderPath);
-        return EnumerateFolder(folderPath, cancellationToken);
+        return EnumerateFolder(fileSystem, folderPath, cancellationToken);
     }
 
-    public static IEnumerable<string> FromFiles(IEnumerable<string> paths)
+    public static IEnumerable<string> FromFiles(IFileSystem fileSystem, IEnumerable<string> paths)
     {
+        ArgumentNullException.ThrowIfNull(fileSystem);
         ArgumentNullException.ThrowIfNull(paths);
-        return EnumerateFiles(paths);
+        return EnumerateFiles(fileSystem, paths);
     }
 
-    private static IEnumerable<string> EnumerateFolder(string folderPath, CancellationToken cancellationToken)
+    private static IEnumerable<string> EnumerateFolder(
+        IFileSystem fileSystem,
+        string folderPath,
+        CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var fs = AppIo.FileSystem;
-        if (!fs.Directory.Exists(folderPath))
+        if (!fileSystem.Directory.Exists(folderPath))
         {
             yield break;
         }
 
-        foreach (var file in fs.Directory.EnumerateFiles(folderPath))
+        foreach (var file in fileSystem.Directory.EnumerateFiles(folderPath))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (Extensions.Contains(fs.Path.GetExtension(file)))
+            if (Extensions.Contains(fileSystem.Path.GetExtension(file)))
             {
-                yield return fs.Path.GetFullPath(file);
+                yield return fileSystem.Path.GetFullPath(file);
             }
         }
     }
 
-    private static IEnumerable<string> EnumerateFiles(IEnumerable<string> paths)
+    private static IEnumerable<string> EnumerateFiles(IFileSystem fileSystem, IEnumerable<string> paths)
     {
-        var fs = AppIo.FileSystem;
         foreach (var path in paths)
         {
-            if (!Extensions.Contains(fs.Path.GetExtension(path)))
+            if (!Extensions.Contains(fileSystem.Path.GetExtension(path)))
             {
                 continue;
             }
 
-            yield return fs.Path.GetFullPath(path);
+            yield return fileSystem.Path.GetFullPath(path);
         }
     }
 }

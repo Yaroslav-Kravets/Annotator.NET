@@ -26,9 +26,9 @@ public class MainWindowShortcutTests
     [AvaloniaFact]
     public async Task Ctrl_V_does_not_switch_tool_and_unmodified_V_switches_when_allowed()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var img = WriteFakePng(scope.FileSystem);
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AddImages([img]);
         await vm.WaitForImageLoadAsync();
         var window = new MainWindow { DataContext = vm };
@@ -52,10 +52,10 @@ public class MainWindowShortcutTests
     [AvaloniaFact]
     public async Task Ctrl_S_and_F1_respect_CanExecute_and_fire_once()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var savePath = InMemoryFileSystem.PreparePath(scope.FileSystem, "saved.annotator.json");
         var savePromptCalls = 0;
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         var window = new MainWindow { DataContext = vm };
         window.Show();
         Dispatcher.UIThread.RunJobs();
@@ -111,10 +111,10 @@ public class MainWindowShortcutTests
     [AvaloniaFact]
     public async Task Left_right_respect_CanStepImage_and_ZoomSlider_focus()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var first = WriteFakePng(scope.FileSystem);
         var second = WriteFakePng(scope.FileSystem);
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AddImages([first]);
         await vm.WaitForImageLoadAsync();
         var window = new MainWindow { DataContext = vm };
@@ -165,10 +165,10 @@ public class MainWindowShortcutTests
     [AvaloniaFact]
     public async Task Ctrl_Shift_S_triggers_SaveProjectAs_even_when_clean_and_respects_lock()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var saveAsPath = InMemoryFileSystem.PreparePath(scope.FileSystem, "copy.annotator.json");
         var savePromptCalls = 0;
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(scope.FileSystem);
         var window = new MainWindow { DataContext = vm };
         window.Show();
         Dispatcher.UIThread.RunJobs();

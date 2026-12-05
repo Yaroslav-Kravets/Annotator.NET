@@ -7,7 +7,6 @@
 namespace Annotator.NET.Tests;
 
 using Annotator.NET.FileSystem.TestSupport;
-using Annotator.NET.Services;
 using Annotator.NET.ViewModels;
 using Annotator.NET.Views;
 using Avalonia.Headless.XUnit;
@@ -22,13 +21,13 @@ public class MainWindowClosingTests
     [AvaloniaFact]
     public async Task Closing_while_non_cancellable_operation_is_busy_cancels_close_and_sets_status()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var fs = scope.FileSystem;
         var savePath = InMemoryFileSystem.PreparePath(fs, "saved.annotator.json");
 
         var enteredWrite = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseWrite = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        AppIo.FileSystem = new HookedFileSystem(
+        var hookedFileSystem = new HookedFileSystem(
             fs,
             onWriteAllText: _ =>
             {
@@ -36,7 +35,7 @@ public class MainWindowClosingTests
                 releaseWrite.Task.GetAwaiter().GetResult();
             });
 
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(hookedFileSystem);
         var window = new MainWindow { DataContext = vm };
         var closed = false;
         window.Closed += (_, _) => closed = true;
@@ -74,7 +73,7 @@ public class MainWindowClosingTests
     [AvaloniaFact]
     public async Task Closing_while_cancellable_operation_is_busy_cancels_and_closes_when_finished()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var fs = scope.FileSystem;
         var img1 = InMemoryFileSystem.PreparePath(fs, "imgs", "a.png");
         var img2 = InMemoryFileSystem.PreparePath(fs, "imgs", "b.png");
@@ -84,7 +83,7 @@ public class MainWindowClosingTests
 
         var enteredCopy = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseCopy = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        AppIo.FileSystem = new HookedFileSystem(
+        var hookedFileSystem = new HookedFileSystem(
             fs,
             onCopy: (_, _) =>
             {
@@ -92,7 +91,7 @@ public class MainWindowClosingTests
                 releaseCopy.Task.GetAwaiter().GetResult();
             });
 
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(hookedFileSystem);
         vm.AddImages([img1, img2]);
         await vm.WaitForImageLoadAsync();
         vm.MarkProjectClean();
@@ -138,7 +137,7 @@ public class MainWindowClosingTests
     [AvaloniaFact]
     public async Task Closing_during_export_cancel_that_ends_with_io_error_keeps_window_open()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var fs = scope.FileSystem;
         var img1 = InMemoryFileSystem.PreparePath(fs, "imgs", "a.png");
         var img2 = InMemoryFileSystem.PreparePath(fs, "imgs", "b.png");
@@ -148,7 +147,7 @@ public class MainWindowClosingTests
 
         var enteredCopy = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseCopy = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        AppIo.FileSystem = new HookedFileSystem(
+        var hookedFileSystem = new HookedFileSystem(
             fs,
             onCopy: (_, _) =>
             {
@@ -157,7 +156,7 @@ public class MainWindowClosingTests
                 throw new IOException("Simulated write failure after close request.");
             });
 
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel(hookedFileSystem);
         vm.AddImages([img1, img2]);
         await vm.WaitForImageLoadAsync();
         vm.MarkProjectClean();

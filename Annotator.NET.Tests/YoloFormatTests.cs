@@ -49,7 +49,7 @@ public class YoloFormatTests
     [Fact]
     public void Export_omits_detect_line_for_polygon_with_zero_width_or_height_bbox_but_keeps_segment_line()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var fs = scope.FileSystem;
         var imagePath = InMemoryFileSystem.PreparePath(fs, "imgs", "flat.png");
         fs.File.WriteAllBytes(imagePath, TinyPng);
@@ -76,7 +76,7 @@ public class YoloFormatTests
             },
         };
 
-        YoloExporter.Export(project, exportRoot);
+        YoloExporter.Export(fs, project, exportRoot);
 
         var detectLabel = fs.Path.Combine(exportRoot, "detect", "labels", "train", "flat.txt");
         var segmentLabel = fs.Path.Combine(exportRoot, "segment", "labels", "train", "flat.txt");
@@ -89,7 +89,7 @@ public class YoloFormatTests
     [Fact]
     public void Export_creates_detect_and_segment_yaml()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var fs = scope.FileSystem;
         var imagePath = InMemoryFileSystem.PreparePath(fs, "imgs", "sample.png");
         fs.File.WriteAllBytes(imagePath, TinyPng);
@@ -107,7 +107,7 @@ public class YoloFormatTests
             Box = new NormalizedBox { X = 0.25, Y = 0.25, Width = 0.5, Height = 0.5 },
         });
 
-        YoloExporter.Export(project, exportRoot);
+        YoloExporter.Export(fs, project, exportRoot);
         Assert.True(fs.File.Exists(fs.Path.Combine(exportRoot, "detect", "data.yaml")));
         Assert.True(fs.File.Exists(fs.Path.Combine(exportRoot, "segment", "data.yaml")));
         Assert.False(fs.Directory.Exists(fs.Path.Combine(exportRoot, "detect", "images", "val")));
@@ -120,7 +120,7 @@ public class YoloFormatTests
     [Fact]
     public void Export_data_yaml_double_quotes_pyyaml_sensitive_class_names()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var fs = scope.FileSystem;
         var imagePath = InMemoryFileSystem.PreparePath(fs, "imgs", "sample.png");
         fs.File.WriteAllBytes(imagePath, TinyPng);
@@ -152,14 +152,14 @@ public class YoloFormatTests
             },
         };
 
-        YoloExporter.Export(project, exportRoot);
+        YoloExporter.Export(fs, project, exportRoot);
 
         var yaml = fs.File.ReadAllText(fs.Path.Combine(exportRoot, "detect", "data.yaml"));
         Assert.Contains("0: \"yes\"", yaml, StringComparison.Ordinal);
         Assert.Contains("1: \"01\"", yaml, StringComparison.Ordinal);
         Assert.Contains("2: \"null\"", yaml, StringComparison.Ordinal);
 
-        var (reimported, validation) = YoloImporter.ImportFromDataYaml(fs.Path.Combine(exportRoot, "detect", "data.yaml"));
+        var (reimported, validation) = YoloImporter.ImportFromDataYaml(fs, fs.Path.Combine(exportRoot, "detect", "data.yaml"));
         Assert.Empty(validation.Warnings);
         Assert.Equal(new[] { "yes", "01", "null" }, reimported.Classes.Select(c => c.Name).ToArray());
     }
@@ -167,7 +167,7 @@ public class YoloFormatTests
     [Fact]
     public void Export_disambiguates_duplicate_filenames_across_folders()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var fs = scope.FileSystem;
         var firstPath = InMemoryFileSystem.PreparePath(fs, "dirA", "001.png");
         var secondPath = InMemoryFileSystem.PreparePath(fs, "dirB", "001.png");
@@ -211,7 +211,7 @@ public class YoloFormatTests
             },
         };
 
-        YoloExporter.Export(project, exportRoot);
+        YoloExporter.Export(fs, project, exportRoot);
 
         var detectImg1 = fs.Path.Combine(exportRoot, "detect", "images", "train", "001.png");
         var detectImg2 = fs.Path.Combine(exportRoot, "detect", "images", "train", "001_2.png");
@@ -227,7 +227,7 @@ public class YoloFormatTests
     [Fact]
     public void Export_disambiguates_same_stem_with_different_extensions()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var fs = scope.FileSystem;
         var pngPath = InMemoryFileSystem.PreparePath(fs, "imgs", "frame.png");
         var jpgPath = InMemoryFileSystem.PreparePath(fs, "imgs", "frame.jpg");
@@ -269,7 +269,7 @@ public class YoloFormatTests
             },
         };
 
-        YoloExporter.Export(project, exportRoot);
+        YoloExporter.Export(fs, project, exportRoot);
 
         Assert.True(fs.File.Exists(fs.Path.Combine(exportRoot, "detect", "images", "train", "frame.png")));
         Assert.True(fs.File.Exists(fs.Path.Combine(exportRoot, "detect", "images", "train", "frame_2.jpg")));
@@ -280,7 +280,7 @@ public class YoloFormatTests
     [Fact]
     public void Export_refuses_when_detect_or_segment_already_exists_without_modifying_files()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var fs = scope.FileSystem;
         var keptPath = InMemoryFileSystem.PreparePath(fs, "imgs", "kept.png");
         var removedPath = InMemoryFileSystem.PreparePath(fs, "imgs", "removed.png");
@@ -300,12 +300,12 @@ public class YoloFormatTests
             },
         };
 
-        YoloExporter.Export(project, exportRoot);
+        YoloExporter.Export(fs, project, exportRoot);
 
         project.Images.RemoveAt(1);
         fs.File.WriteAllBytes(keptPath, updatedBytes);
 
-        var ex = Assert.Throws<ProjectValidationException>(() => YoloExporter.Export(project, exportRoot));
+        var ex = Assert.Throws<ProjectValidationException>(() => YoloExporter.Export(fs, project, exportRoot));
         Assert.Contains("detect", ex.Message, StringComparison.OrdinalIgnoreCase);
         Assert.True(fs.File.Exists(fs.Path.Combine(exportRoot, "detect", "images", "train", "removed.png")));
         Assert.True(fs.File.Exists(fs.Path.Combine(exportRoot, "segment", "images", "train", "removed.png")));
@@ -316,7 +316,7 @@ public class YoloFormatTests
     [Fact]
     public void Export_skips_missing_source_image_without_writing_orphan_label()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var fs = scope.FileSystem;
         var missingPath = InMemoryFileSystem.UnderRoot(fs, "imgs", "ghost.png");
         var exportRoot = InMemoryFileSystem.PreparePath(fs, "out");
@@ -342,7 +342,7 @@ public class YoloFormatTests
             },
         };
 
-        YoloExporter.Export(project, exportRoot, skipMissingImages: true);
+        YoloExporter.Export(fs, project, exportRoot, skipMissingImages: true);
 
         Assert.Empty(fs.Directory.GetFiles(fs.Path.Combine(exportRoot, "detect", "images", "train")));
         Assert.Empty(fs.Directory.GetFiles(fs.Path.Combine(exportRoot, "detect", "labels", "train")));
@@ -353,7 +353,7 @@ public class YoloFormatTests
     [Fact]
     public void Export_throws_validation_error_for_missing_image_by_default_without_modifying_output()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var fs = scope.FileSystem;
         var missingPath = InMemoryFileSystem.UnderRoot(fs, "imgs", "ghost.png");
         var exportRoot = InMemoryFileSystem.PreparePath(fs, "out");
@@ -366,7 +366,7 @@ public class YoloFormatTests
             Images = { new ImageItem { AbsolutePath = missingPath } },
         };
 
-        var ex = Assert.Throws<ProjectValidationException>(() => YoloExporter.Export(project, exportRoot));
+        var ex = Assert.Throws<ProjectValidationException>(() => YoloExporter.Export(fs, project, exportRoot));
         Assert.Contains("ghost.png", ex.Message, StringComparison.Ordinal);
         Assert.True(fs.File.Exists(existingOutput));
     }
@@ -374,7 +374,7 @@ public class YoloFormatTests
     [Fact]
     public void Export_remaps_non_contiguous_class_ids_to_zero_based_indices_without_mutating_project()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var fs = scope.FileSystem;
         var imagePath = InMemoryFileSystem.PreparePath(fs, "imgs", "sparse.png");
         fs.File.WriteAllBytes(imagePath, TinyPng);
@@ -411,7 +411,7 @@ public class YoloFormatTests
             },
         };
 
-        YoloExporter.Export(project, exportRoot);
+        YoloExporter.Export(fs, project, exportRoot);
 
         var detectYaml = fs.File.ReadAllText(fs.Path.Combine(exportRoot, "detect", "data.yaml"));
         var segmentYaml = fs.File.ReadAllText(fs.Path.Combine(exportRoot, "segment", "data.yaml"));
@@ -431,12 +431,12 @@ public class YoloFormatTests
         Assert.StartsWith("0 ", segmentLines[0], StringComparison.Ordinal);
         Assert.StartsWith("1 ", segmentLines[1], StringComparison.Ordinal);
 
-        var (reimportedDetect, detectValidation) = YoloImporter.ImportFromDataYaml(fs.Path.Combine(exportRoot, "detect", "data.yaml"));
+        var (reimportedDetect, detectValidation) = YoloImporter.ImportFromDataYaml(fs, fs.Path.Combine(exportRoot, "detect", "data.yaml"));
         Assert.Empty(detectValidation.Warnings);
         Assert.Equal(new[] { (0, "cat"), (1, "bird") }, reimportedDetect.Classes.Select(c => (c.Id, c.Name)).ToArray());
         Assert.Equal(new[] { 0, 1 }, reimportedDetect.Images[0].Annotations.Select(a => a.ClassId).ToArray());
 
-        var (reimportedSegment, segmentValidation) = YoloImporter.ImportFromDataYaml(fs.Path.Combine(exportRoot, "segment", "data.yaml"));
+        var (reimportedSegment, segmentValidation) = YoloImporter.ImportFromDataYaml(fs, fs.Path.Combine(exportRoot, "segment", "data.yaml"));
         Assert.Empty(segmentValidation.Warnings);
         Assert.Equal(new[] { (0, "cat"), (1, "bird") }, reimportedSegment.Classes.Select(c => (c.Id, c.Name)).ToArray());
         Assert.Equal(new[] { 0, 1 }, reimportedSegment.Images[0].Annotations.Select(a => a.ClassId).ToArray());
@@ -448,7 +448,7 @@ public class YoloFormatTests
     [Fact]
     public void Export_remaps_non_zero_starting_class_ids()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var fs = scope.FileSystem;
         var imagePath = InMemoryFileSystem.PreparePath(fs, "imgs", "offset.png");
         fs.File.WriteAllBytes(imagePath, TinyPng);
@@ -479,7 +479,7 @@ public class YoloFormatTests
             },
         };
 
-        YoloExporter.Export(project, exportRoot);
+        YoloExporter.Export(fs, project, exportRoot);
 
         var yaml = fs.File.ReadAllText(fs.Path.Combine(exportRoot, "detect", "data.yaml"));
         Assert.Contains("0: \"alpha\"", yaml, StringComparison.Ordinal);
@@ -491,7 +491,7 @@ public class YoloFormatTests
     [Fact]
     public void Export_fails_before_modifying_output_when_annotation_has_unknown_class_id()
     {
-        using var scope = new AppIoTestScope();
+        using var scope = new TestFileSystemScope();
         var fs = scope.FileSystem;
         var imagePath = InMemoryFileSystem.PreparePath(fs, "imgs", "sample.png");
         fs.File.WriteAllBytes(imagePath, TinyPng);
@@ -520,7 +520,7 @@ public class YoloFormatTests
             },
         };
 
-        var ex = Assert.Throws<ProjectValidationException>(() => YoloExporter.Export(project, exportRoot));
+        var ex = Assert.Throws<ProjectValidationException>(() => YoloExporter.Export(fs, project, exportRoot));
         Assert.Contains("99", ex.Message, StringComparison.Ordinal);
         Assert.True(fs.File.Exists(existingFile));
     }
