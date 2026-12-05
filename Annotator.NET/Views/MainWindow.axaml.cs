@@ -6,7 +6,6 @@
 
 namespace Annotator.NET.Views;
 
-using System.ComponentModel;
 using System.Globalization;
 using System.Windows.Input;
 using Annotator.NET.Services;
@@ -15,7 +14,6 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
-using Avalonia.Threading;
 using Avalonia.VisualTree;
 
 public partial class MainWindow : Window
@@ -58,11 +56,11 @@ public partial class MainWindow : Window
             {
                 if (this.subscribedVm is not null)
                 {
-                    this.subscribedVm.PropertyChanged -= this.OnViewModelPropertyChanged;
+                    this.subscribedVm.CloseRequested -= this.OnViewModelCloseRequested;
                 }
 
                 this.subscribedVm = vm;
-                vm.PropertyChanged += this.OnViewModelPropertyChanged;
+                vm.CloseRequested += this.OnViewModelCloseRequested;
             }
 
             if (this.removeImageMenuItem is not null)
@@ -124,6 +122,7 @@ public partial class MainWindow : Window
             if (vm.CanCancelBusyOperation)
             {
                 this.closeAfterBusy = true;
+                vm.NotifyCloseRequestedWhileBusy();
                 vm.CancelBusyOperationCommand.Execute(null);
                 vm.NotifyCloseBlockedWhileBusy(cancelling: true);
             }
@@ -165,20 +164,16 @@ public partial class MainWindow : Window
     {
         if (this.subscribedVm is not null)
         {
-            this.subscribedVm.PropertyChanged -= this.OnViewModelPropertyChanged;
+            this.subscribedVm.CloseRequested -= this.OnViewModelCloseRequested;
             this.subscribedVm = null;
         }
     }
 
-    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    private void OnViewModelCloseRequested(object? sender, EventArgs e)
     {
-        if (e.PropertyName == nameof(MainViewModel.IsBusy)
-            && this.subscribedVm is { IsBusy: false }
-            && this.closeAfterBusy)
-        {
-            this.closeAfterBusy = false;
-            Dispatcher.UIThread.Post(() => this.Close());
-        }
+        this.closeAfterBusy = false;
+        this.allowClose = true;
+        this.Close();
     }
 
     private void OnKeyDown(object? sender, KeyEventArgs e)

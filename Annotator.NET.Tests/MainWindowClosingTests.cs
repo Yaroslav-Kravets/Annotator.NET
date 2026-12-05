@@ -134,4 +134,58 @@ public class MainWindowClosingTests
         Assert.False(vm.IsBusy);
         Assert.True(closed);
     }
+
+    [AvaloniaFact]
+    public async Task Closing_during_export_cancel_that_ends_with_io_error_keeps_window_open()
+    {
+        using var scope = new AppIoTestScope();
+        var fs = scope.FileSystem;
+        var img1 = InMemoryFileSystem.PreparePath(fs, "imgs", "a.png");
+        var img2 = InMemoryFileSystem.PreparePath(fs, "imgs", "b.png");
+        fs.File.WriteAllBytes(img1, TinyPng);
+        fs.File.WriteAllBytes(img2, TinyPng);
+        var exportRoot = InMemoryFileSystem.UnderRoot(fs, "out");
+
+        var enteredCopy = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseCopy = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        AppIo.FileSystem = new HookedFileSystem(
+            fs,
+            onCopy: (_, _) =>
+            {
+                enteredCopy.TrySetResult();
+                releaseCopy.Task.GetAwaiter().GetResult();
+                throw new IOException("Simulated write failure after close request.");
+            });
+
+        using var vm = new MainViewModel();
+        vm.AddImages([img1, img2]);
+        await vm.WaitForImageLoadAsync();
+        vm.MarkProjectClean();
+
+        var window = new MainWindow { DataContext = vm };
+        var closed = false;
+        window.Closed += (_, _) => closed = true;
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+
+        var ui = new StubUserInteractionService();
+        vm.AttachServices(
+            new StubFileDialogService { ExportFolderPath = exportRoot },
+            ui);
+
+        var exportTask = vm.ExportYoloCommand.ExecuteAsync(null);
+        await enteredCopy.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        window.Close();
+        Dispatcher.UIThread.RunJobs();
+
+        releaseCopy.TrySetResult();
+        await exportTask;
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.False(closed);
+        Assert.True(window.IsVisible);
+        Assert.Equal("YOLO export failed", vm.StatusText);
+        Assert.Equal(1, ui.ShowValidationCallCount);
+    }
 }

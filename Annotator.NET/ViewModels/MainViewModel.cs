@@ -36,6 +36,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private Task missingCheckTask = Task.CompletedTask;
     private bool restoring;
     private bool disposed;
+    private bool closeAfterFileOperation;
     private ImageRowViewModel? selectedRow;
 
     public AnnotationProject Project { get; } = new();
@@ -274,6 +275,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
             ? "Cancelling operation…"
             : "Operation in progress…";
     }
+
+    public void NotifyCloseRequestedWhileBusy() => this.closeAfterFileOperation = true;
+
+    public event EventHandler? CloseRequested;
 
     public void MarkProjectClean()
     {
@@ -1092,17 +1097,25 @@ public partial class MainViewModel : ObservableObject, IDisposable
         try
         {
             await operation();
+            this.closeAfterFileOperation = false;
         }
         catch (OperationCanceledException)
         {
             this.StatusText = cancelledStatus;
+            if (this.closeAfterFileOperation)
+            {
+                this.closeAfterFileOperation = false;
+                this.CloseRequested?.Invoke(this, EventArgs.Empty);
+            }
         }
         catch (ProjectValidationException ex)
         {
+            this.closeAfterFileOperation = false;
             await this.ReportFileOperationFailureAsync(errorTitle, failureStatus, ex.Result);
         }
         catch (Exception ex) when (IsHandledFileException(ex))
         {
+            this.closeAfterFileOperation = false;
             var vr = new ValidationResult();
             vr.AddError(ex.Message);
             await this.ReportFileOperationFailureAsync(errorTitle, failureStatus, vr);
