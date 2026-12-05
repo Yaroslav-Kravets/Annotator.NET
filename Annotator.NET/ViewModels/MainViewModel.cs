@@ -1129,6 +1129,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             or ArgumentException
             or NotSupportedException
             or InvalidDataException
+            or FormatException
             or SecurityException;
 
     private async Task ReportFileOperationFailureAsync(string errorTitle, string failureStatus, ValidationResult result)
@@ -1457,16 +1458,23 @@ public partial class MainViewModel : ObservableObject, IDisposable
         var fs = AppIo.FileSystem;
         var fileName = fs.Path.GetFileName(path);
         var decodeBitmap = this.DecodeBitmap;
-        ImageLoadOutcome outcome;
+        ImageLoadOutcome? outcome = null;
         try
         {
-            outcome = await Task.Run(
-                () => TryLoadBitmap(fs, path, fileName, decodeBitmap, cts.Token),
-                cts.Token);
-        }
-        catch (OperationCanceledException)
-        {
-            return;
+            try
+            {
+                outcome = await Task.Run(
+                    () => TryLoadBitmap(fs, path, fileName, decodeBitmap, cts.Token),
+                    cts.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                outcome = new ImageLoadOutcome(null, $"Warning: could not load \"{fileName}\" ({ex.Message})");
+            }
         }
         finally
         {
@@ -1476,16 +1484,24 @@ public partial class MainViewModel : ObservableObject, IDisposable
             }
 
             cts.Dispose();
+
+            if (!this.disposed && version == this.imageLoadVersion)
+            {
+                this.IsLoadingImage = false;
+                this.loadingBitmapPath = null;
+            }
         }
 
         if (this.disposed || version != this.imageLoadVersion)
         {
-            outcome.Bitmap?.Dispose();
+            outcome?.Bitmap?.Dispose();
             return;
         }
 
-        this.IsLoadingImage = false;
-        this.loadingBitmapPath = null;
+        if (outcome is null)
+        {
+            return;
+        }
 
         if (outcome.Bitmap is not null)
         {

@@ -106,6 +106,26 @@ public class ImageLoadingLifecycleTests
     }
 
     [AvaloniaFact]
+    public async Task LoadCurrentImage_clears_spinner_when_decode_throws_unhandled_exception()
+    {
+        using var scope = new AppIoTestScope();
+        var path = InMemoryFileSystem.PreparePath(scope.FileSystem, "bad-decode.png");
+        scope.FileSystem.File.WriteAllBytes(path, TinyPng);
+
+        using var vm = new MainViewModel();
+        vm.DecodeBitmap = _ => throw new InvalidCastException("bad decode");
+        vm.AddImages([path]);
+        await vm.WaitForImageLoadAsync();
+
+        Assert.False(vm.IsLoadingImage);
+        Assert.False(vm.ShowProgressIndicator);
+        Assert.Null(vm.CurrentBitmap);
+        Assert.False(vm.HasCurrentImage);
+        Assert.StartsWith("1 / 1 — Warning:", vm.StatusText, StringComparison.Ordinal);
+        Assert.Contains("bad-decode.png", vm.StatusText, StringComparison.Ordinal);
+    }
+
+    [AvaloniaFact]
     public async Task LoadCurrentImage_catches_SecurityException_and_surfaces_warning()
     {
         using var scope = new AppIoTestScope();
