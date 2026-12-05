@@ -385,25 +385,39 @@ public static class YoloImporter
         return paths;
     }
 
-    private static string LabelPathForImage(IFileSystem fs, string datasetRoot, string imagePath)
+    internal static string LabelPathForImage(IFileSystem fs, string datasetRoot, string imagePath)
     {
         var rel = fs.Path.GetRelativePath(datasetRoot, imagePath);
-        var parts = rel.Split(fs.Path.DirectorySeparatorChar, fs.Path.AltDirectorySeparatorChar).ToList();
-        var imagesIdx = parts.FindIndex(p => p.Equals("images", StringComparison.OrdinalIgnoreCase));
-        if (imagesIdx >= 0)
+        var isRooted = fs.Path.IsPathRooted(rel);
+        var root = isRooted ? (fs.Path.GetPathRoot(imagePath) ?? string.Empty) : datasetRoot;
+        var subPath = isRooted ? imagePath[root.Length..] : rel;
+
+        var parts = subPath.Split(
+            new[] { fs.Path.DirectorySeparatorChar, fs.Path.AltDirectorySeparatorChar },
+            StringSplitOptions.RemoveEmptyEntries).ToList();
+        if (parts.Count > 1)
         {
-            parts[imagesIdx] = "labels";
+            var imagesIdx = parts.FindLastIndex(
+                parts.Count - 2,
+                p => p.Equals("images", StringComparison.OrdinalIgnoreCase));
+            if (imagesIdx >= 0)
+            {
+                parts[imagesIdx] = "labels";
+            }
         }
 
-        var labelRel = fs.Path.Combine(parts.ToArray());
-        var labelDir = fs.Path.GetDirectoryName(labelRel);
-        if (string.IsNullOrEmpty(labelDir))
+        var labelDir = parts.Count > 1
+            ? fs.Path.Combine(parts.Take(parts.Count - 1).ToArray())
+            : string.Empty;
+        if (!isRooted && string.IsNullOrEmpty(labelDir))
         {
             labelDir = "labels";
         }
 
         var baseName = fs.Path.GetFileNameWithoutExtension(imagePath) + ".txt";
-        return fs.Path.Combine(datasetRoot, labelDir, baseName);
+        return string.IsNullOrEmpty(labelDir)
+            ? fs.Path.Combine(root, baseName)
+            : fs.Path.Combine(root, labelDir, baseName);
     }
 
     private static YamlNode? GetNode(YamlMappingNode root, string key)

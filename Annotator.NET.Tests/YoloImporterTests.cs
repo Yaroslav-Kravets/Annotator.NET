@@ -295,4 +295,43 @@ public class YoloImporterTests
         Assert.Equal(1, ann.ClassId);
         Assert.Equal(AnnotationKind.Box, ann.Kind);
     }
+
+    [Fact]
+    public void Import_replaces_last_images_segment_for_label_path()
+    {
+        using var scope = new AppIoTestScope();
+        var fs = scope.FileSystem;
+        var img = InMemoryFileSystem.PreparePath(fs, "ds", "images", "train", "images", "sample.png");
+        fs.File.WriteAllBytes(img, TinyPng);
+        var wrongLbl = InMemoryFileSystem.PreparePath(fs, "ds", "labels", "train", "images", "sample.txt");
+        fs.File.WriteAllText(wrongLbl, "0 0.5 0.5 0.2 0.2\n");
+        var expectedLbl = InMemoryFileSystem.PreparePath(fs, "ds", "images", "train", "labels", "sample.txt");
+        fs.File.WriteAllText(expectedLbl, "1 0.5 0.5 0.2 0.2\n");
+        var yaml = InMemoryFileSystem.PreparePath(fs, "ds", "data.yaml");
+        fs.File.WriteAllText(yaml, "path: .\ntrain: images/train/images\nnames:\n  - cat\n  - dog\n");
+
+        var (imported, validation) = YoloImporter.ImportFromDataYaml(yaml);
+        Assert.Empty(validation.Warnings);
+
+        var importedImg = Assert.Single(imported.Images);
+        var ann = Assert.Single(importedImg.Annotations);
+        Assert.Equal(1, ann.ClassId);
+    }
+
+    [Fact]
+    public void LabelPathForImage_handles_rooted_path_when_GetRelativePath_is_rooted()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        using var scope = new AppIoTestScope();
+        var actual = YoloImporter.LabelPathForImage(
+            scope.FileSystem,
+            @"C:\ds",
+            @"D:\ext\images\train\sample.png");
+
+        Assert.Equal(@"D:\ext\labels\train\sample.txt", actual);
+    }
 }
