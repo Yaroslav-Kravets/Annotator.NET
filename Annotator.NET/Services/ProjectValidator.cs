@@ -161,6 +161,11 @@ public static class ProjectValidator
                 result.AddError($"{ctx}: polygon coordinates must be in [0,1].");
             }
         }
+
+        if (YoloFormat.ComputePolygonArea(points) < YoloFormat.MinPolygonArea)
+        {
+            result.AddError($"{ctx}: polygon area must be positive.");
+        }
     }
 
     private static bool In01(double v) => v >= 0 && v <= 1;

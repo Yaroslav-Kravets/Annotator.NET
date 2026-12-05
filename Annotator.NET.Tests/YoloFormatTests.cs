@@ -32,10 +32,58 @@ public class YoloFormatTests
     [Fact]
     public void Polygon_parses_segment_line()
     {
-        var line = "1 0.1 0.2 0.3 0.4 0.5 0.6";
+        var line = "1 0.1 0.2 0.5 0.2 0.5 0.6";
         Assert.True(YoloFormat.TryParseLine(line, out _, out var ann));
         Assert.Equal(AnnotationKind.Polygon, ann.Kind);
         Assert.Equal(6, ann.PolygonPoints.Count);
+    }
+
+    [Fact]
+    public void TryParseLine_rejects_collapsed_polygon_segment_line()
+    {
+        var line = "0 0.5 0.5 0.5 0.5 0.5 0.5 0.5 0.5";
+        Assert.False(YoloFormat.TryParseLine(line, out _, out _, out var errorReason));
+        Assert.Contains("zero or negligible area", errorReason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Export_omits_detect_line_for_polygon_with_zero_width_or_height_bbox_but_keeps_segment_line()
+    {
+        using var scope = new AppIoTestScope();
+        var fs = scope.FileSystem;
+        var imagePath = InMemoryFileSystem.PreparePath(fs, "imgs", "flat.png");
+        fs.File.WriteAllBytes(imagePath, TinyPng);
+        var exportRoot = InMemoryFileSystem.PreparePath(fs, "out");
+
+        var project = new AnnotationProject
+        {
+            Classes = { new LabelClass { Id = 0, Name = "cat" } },
+            Images =
+            {
+                new ImageItem
+                {
+                    AbsolutePath = imagePath,
+                    Annotations =
+                    {
+                        new Annotation
+                        {
+                            ClassId = 0,
+                            Kind = AnnotationKind.Polygon,
+                            PolygonPoints = [0.2, 0.5, 0.5, 0.5, 0.8, 0.5],
+                        },
+                    },
+                },
+            },
+        };
+
+        YoloExporter.Export(project, exportRoot);
+
+        var detectLabel = fs.Path.Combine(exportRoot, "detect", "labels", "train", "flat.txt");
+        var segmentLabel = fs.Path.Combine(exportRoot, "segment", "labels", "train", "flat.txt");
+        Assert.True(fs.File.Exists(detectLabel));
+        Assert.Equal(string.Empty, fs.File.ReadAllText(detectLabel).Trim());
+        Assert.True(fs.File.Exists(segmentLabel));
+        Assert.Contains("0.2", fs.File.ReadAllText(segmentLabel), StringComparison.Ordinal);
     }
 
     [Fact]

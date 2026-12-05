@@ -8,6 +8,7 @@ namespace Annotator.NET.Views;
 
 using System.Collections.Specialized;
 using Annotator.NET.Models;
+using Annotator.NET.Services;
 using Annotator.NET.ViewModels;
 using Avalonia;
 using Avalonia.Controls;
@@ -22,7 +23,6 @@ public class AnnotationCanvas : Control
 {
     private const double HandleHitRadius = 8;
     private const double MinBoxSize = 0.005;
-    private const double MinPolygonArea = 1e-9;
     private const double HandleDrawRadius = 5;
     private const double CloseSnapRadiusPixels = 14;
     private const double CloseSnapFirstHandleRadius = 8;
@@ -894,30 +894,13 @@ public class AnnotationCanvas : Control
         this.polygonCursor = null;
         this.UpdateMarchingAnts();
         this.NotifyOpenPolygonChanged();
-        if (PolygonArea(pts) >= MinPolygonArea)
+        if (YoloFormat.ComputePolygonArea(pts) >= YoloFormat.MinPolygonArea)
         {
             var ann = new Annotation { ClassId = this.ClassId, Kind = AnnotationKind.Polygon, PolygonPoints = pts };
             this.PublishNewAnnotation(ann);
         }
 
         this.InvalidateVisual();
-    }
-
-    private static double PolygonArea(IReadOnlyList<double> points)
-    {
-        double sum = 0;
-        var count = points.Count / 2;
-        for (var i = 0; i < count; i++)
-        {
-            var next = (i + 1) % count;
-            var x1 = points[i * 2];
-            var y1 = points[(i * 2) + 1];
-            var x2 = points[next * 2];
-            var y2 = points[(next * 2) + 1];
-            sum += (x1 * y2) - (x2 * y1);
-        }
-
-        return Math.Abs(sum) * 0.5;
     }
 
     private void NotifyOpenPolygonChanged()
@@ -1116,6 +1099,14 @@ public class AnnotationCanvas : Control
 
         if (this.Tool == EditorTool.Select && this.GeometryChanged())
         {
+            if (this.ActivePolygonEditHasInsufficientArea())
+            {
+                this.RestoreActivePolygonEdit();
+                this.geometryEditPending = false;
+                this.AnnotationEditCancelled?.Invoke(this, EventArgs.Empty);
+                return;
+            }
+
             this.geometryEditPending = false;
             var edited = this.moving ?? this.editTarget;
             if (edited is not null)
@@ -1128,6 +1119,33 @@ public class AnnotationCanvas : Control
 
         this.geometryEditPending = false;
         this.AnnotationEditCancelled?.Invoke(this, EventArgs.Empty);
+    }
+
+    private bool ActivePolygonEditHasInsufficientArea()
+    {
+        if (this.moving?.Kind == AnnotationKind.Polygon)
+        {
+            return YoloFormat.ComputePolygonArea(this.moving.PolygonPoints) < YoloFormat.MinPolygonArea;
+        }
+
+        if (this.editTarget?.Kind == AnnotationKind.Polygon)
+        {
+            return YoloFormat.ComputePolygonArea(this.editTarget.PolygonPoints) < YoloFormat.MinPolygonArea;
+        }
+
+        return false;
+    }
+
+    private void RestoreActivePolygonEdit()
+    {
+        if (this.moving?.Kind == AnnotationKind.Polygon && this.moveStartPolygon is not null)
+        {
+            RestorePolygon(this.moving.PolygonPoints, this.moveStartPolygon);
+        }
+        else if (this.editTarget?.Kind == AnnotationKind.Polygon && this.editStartPolygon is not null)
+        {
+            RestorePolygon(this.editTarget.PolygonPoints, this.editStartPolygon);
+        }
     }
 
     private bool GeometryChanged()

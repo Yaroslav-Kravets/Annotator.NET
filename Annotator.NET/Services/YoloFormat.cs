@@ -11,6 +11,8 @@ using Annotator.NET.Models;
 
 public static class YoloFormat
 {
+    public const double MinPolygonArea = 1e-9;
+
     private const double RoundingEpsilon = 1e-5;
 
     public static (double Cx, double Cy, double W, double H) BoxToYoloDetect(NormalizedBox box)
@@ -57,6 +59,24 @@ public static class YoloFormat
             Width = maxX - minX,
             Height = maxY - minY,
         };
+    }
+
+    public static double ComputePolygonArea(IReadOnlyList<double> points)
+    {
+        ArgumentNullException.ThrowIfNull(points);
+        double sum = 0;
+        var count = points.Count / 2;
+        for (var i = 0; i < count; i++)
+        {
+            var next = (i + 1) % count;
+            var x1 = points[i * 2];
+            var y1 = points[(i * 2) + 1];
+            var x2 = points[next * 2];
+            var y2 = points[(next * 2) + 1];
+            sum += (x1 * y2) - (x2 * y1);
+        }
+
+        return Math.Abs(sum) * 0.5;
     }
 
     public static List<double> BoxToPolygon(NormalizedBox box)
@@ -210,6 +230,18 @@ public static class YoloFormat
             }
 
             clamped.Add(norm);
+        }
+
+        if (clamped.Count < 6)
+        {
+            errorReason = "polygon requires at least 3 points (6 coordinates)";
+            return false;
+        }
+
+        if (ComputePolygonArea(clamped) < MinPolygonArea)
+        {
+            errorReason = "polygon has zero or negligible area";
+            return false;
         }
 
         annotation.Kind = AnnotationKind.Polygon;

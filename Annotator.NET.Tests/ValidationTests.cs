@@ -204,6 +204,36 @@ public class ValidationTests
         Assert.True(ClassListValidator.Validate(good).IsValid);
     }
 
+    [Fact]
+    public void ProjectValidator_rejects_zero_area_polygon()
+    {
+        var project = new AnnotationProject
+        {
+            Classes = [new LabelClass { Id = 0, Name = "cat", ColorArgb = "#FF4FC3F7" }],
+            Images =
+            [
+                new ImageItem
+                {
+                    AbsolutePath = "x.png",
+                    Annotations =
+                    [
+                        new Annotation
+                        {
+                            ClassId = 0,
+                            Kind = AnnotationKind.Polygon,
+                            PolygonPoints = [0.2, 0.5, 0.5, 0.5, 0.8, 0.5],
+                        },
+                    ],
+                },
+            ],
+        };
+
+        var result = ProjectValidator.Validate(project);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, e => e.Contains("polygon area must be positive", StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData(0.8, 0.1, 0.3, 0.2)]
     [InlineData(0.1, 0.7, 0.2, 0.4)]

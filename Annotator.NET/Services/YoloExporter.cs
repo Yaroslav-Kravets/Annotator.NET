@@ -288,7 +288,10 @@ public static class YoloExporter
                 else if (ann.Kind == AnnotationKind.Polygon && ann.PolygonPoints.Count >= 6)
                 {
                     var box = YoloFormat.PolygonToBoundingBox(ann.PolygonPoints);
-                    lines.Add(YoloFormat.FormatDetectLine(exportClassId, box));
+                    if (box.Width > 0 && box.Height > 0)
+                    {
+                        lines.Add(YoloFormat.FormatDetectLine(exportClassId, box));
+                    }
                 }
             }
             else

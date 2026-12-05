@@ -518,6 +518,46 @@ public class AnnotationCanvasLifecycleTests
     }
 
     [AvaloniaFact]
+    public void Vertex_drag_that_collapses_polygon_restores_geometry_and_cancels_edit_on_release()
+    {
+        using var bitmap = DecodeTinyBitmap();
+        var originalPoints = new List<double> { 0.5, 0.5, 0.7, 0.5, 0.6, 0.7 };
+        var polygon = new Annotation
+        {
+            Kind = AnnotationKind.Polygon,
+            PolygonPoints = new List<double>(originalPoints),
+        };
+        var canvas = new AnnotationCanvas
+        {
+            Width = 200,
+            Height = 200,
+            Image = bitmap,
+            Tool = EditorTool.Select,
+            Annotations = new ObservableCollection<Annotation> { polygon },
+            SelectedAnnotation = polygon,
+        };
+        var edited = 0;
+        var cancelled = 0;
+        canvas.AnnotationEdited += (_, _) => edited++;
+        canvas.AnnotationEditCancelled += (_, _) => cancelled++;
+
+        var window = new Window { Width = 200, Height = 200, Content = canvas };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+
+        window.MouseDown(new Point(140, 100), MouseButton.Left);
+        window.MouseMove(new Point(100, 100));
+        window.MouseUp(new Point(100, 100), MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal(originalPoints, polygon.PolygonPoints);
+        Assert.Equal(0, edited);
+        Assert.Equal(1, cancelled);
+
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public void Select_tool_ignores_invisible_handles_of_unselected_polygon_and_prefers_selected_handle()
     {
         using var bitmap = DecodeTinyBitmap();
