@@ -1,0 +1,15 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <StreamGeometry x:Key="GeoOpenFiles">M4,4 H14 L16,6 H22 V20 H4 Z M6,10 H20 V18 H6 Z</StreamGeometry>
+  <StreamGeometry x:Key="GeoOpenFolder">M3,6 H10 L12,8 H21 V18 H3 Z</StreamGeometry>
+  <StreamGeometry x:Key="GeoSave">M4,4 H18 V20 H4 Z M6,4 V8 H16 V4 M8,20 V14 H14 V20</StreamGeometry>
+  <StreamGeometry x:Key="GeoLoad">M12,4 V12 M8,8 L12,12 L16,8 M4,18 H20</StreamGeometry>
+  <StreamGeometry x:Key="GeoExport">M12,4 V14 M8,10 L12,14 L16,10 M5,18 H19</StreamGeometry>
+  <StreamGeometry x:Key="GeoImport">M12,14 V4 M8,8 L12,4 L16,8 M5,18 H19</StreamGeometry>
+  <StreamGeometry x:Key="GeoSelect">M4,4 V18 H8 L10,14 L14,20 L16,19 L12,11 L18,10 Z</StreamGeometry>
+  <StreamGeometry x:Key="GeoBox">M5,5 H19 V19 H5 Z</StreamGeometry>
+  <StreamGeometry x:Key="GeoPolygon">M12,4 L20,9 L17,19 H7 L4,9 Z</StreamGeometry>
+  <StreamGeometry x:Key="GeoDelete">M7,6 H17 L16,18 H8 Z M9,6 V4 H15 V6 M10,9 V15 M14,9 V15</StreamGeometry>
+  <StreamGeometry x:Key="GeoUndo">M8,8 L4,12 L8,16 M4,12 H14 A6,6 0 1 0 14,6</StreamGeometry>
+  <StreamGeometry x:Key="GeoRedo">M16,8 L20,12 L16,16 M20,12 H10 A6,6 0 1 1 10,6</StreamGeometry>
+</ResourceDictionary>
