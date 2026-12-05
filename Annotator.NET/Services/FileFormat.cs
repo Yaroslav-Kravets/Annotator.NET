@@ -25,6 +25,20 @@ public static class FileFormat
         }
     }
 
+    public static string AppendExtensionIfMissing(string path, string requiredExtension)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentException.ThrowIfNullOrWhiteSpace(requiredExtension);
+
+        if (string.IsNullOrWhiteSpace(path)
+            || path.EndsWith(requiredExtension, StringComparison.OrdinalIgnoreCase))
+        {
+            return path;
+        }
+
+        return path + requiredExtension;
+    }
+
     public static string SuggestedBaseName(string? lastPath, string untitledBase, string extension)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(untitledBase);

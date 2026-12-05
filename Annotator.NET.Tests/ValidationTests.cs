@@ -358,6 +358,8 @@ public class ValidationTests
         Assert.Throws<ArgumentNullException>(() => new ImageRowViewModel(null!));
         Assert.Throws<ArgumentNullException>(() => FileFormat.EnsureExtension(null!, FileFormat.ProjectExtension));
         Assert.Throws<ArgumentException>(() => FileFormat.EnsureExtension("a.annotator.json", " "));
+        Assert.Throws<ArgumentNullException>(() => FileFormat.AppendExtensionIfMissing(null!, FileFormat.ProjectExtension));
+        Assert.Throws<ArgumentException>(() => FileFormat.AppendExtensionIfMissing("myproject", " "));
         Assert.Throws<ArgumentNullException>(() => ClassStore.Save(null!, "a.annotator-classes.json"));
         Assert.Throws<ArgumentNullException>(() => ClassStore.Save([], null!));
         Assert.Throws<ArgumentNullException>(() => ClassStore.Load(null!));
@@ -373,5 +375,23 @@ public class ValidationTests
 
         Assert.Contains("YOLO Image Annotator.NET user manual", manual, StringComparison.Ordinal);
         Assert.DoesNotContain("Replace is blocked", manual, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("/tmp/myproject", ".annotator.json", "/tmp/myproject.annotator.json")]
+    [InlineData("/tmp/myproject.json", ".annotator.json", "/tmp/myproject.json.annotator.json")]
+    [InlineData("/tmp/myproject.annotator.json", ".annotator.json", "/tmp/myproject.annotator.json")]
+    [InlineData("/tmp/myproject.ANNOTATOR.JSON", ".annotator.json", "/tmp/myproject.ANNOTATOR.JSON")]
+    [InlineData("/tmp/classes", ".annotator-classes.json", "/tmp/classes.annotator-classes.json")]
+    [InlineData("/tmp/classes.annotator-classes.json", ".annotator-classes.json", "/tmp/classes.annotator-classes.json")]
+    public void FileFormat_AppendExtensionIfMissing_appends_only_when_missing(
+        string input,
+        string extension,
+        string expected)
+    {
+        var actual = FileFormat.AppendExtensionIfMissing(input, extension);
+
+        Assert.Equal(expected, actual);
+        FileFormat.EnsureExtension(actual, extension);
     }
 }

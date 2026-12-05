@@ -53,7 +53,12 @@ public sealed class FileDialogService : IFileDialogService
             SuggestedStartLocation = startFolder,
         });
         var path = file?.Path.LocalPath;
-        this.RememberProjectFolder(path);
+        if (path is not null)
+        {
+            path = FileFormat.AppendExtensionIfMissing(path, FileFormat.ProjectExtension);
+            this.RememberProjectFolder(path);
+        }
+
         return path;
     }
 
@@ -81,7 +86,10 @@ public sealed class FileDialogService : IFileDialogService
             DefaultExtension = "annotator-classes.json",
             FileTypeChoices = [new FilePickerFileType($"{AppBranding.DisplayName} classes") { Patterns = ["*.annotator-classes.json"] }],
         });
-        return file?.Path.LocalPath;
+        var path = file?.Path.LocalPath;
+        return path is null
+            ? null
+            : FileFormat.AppendExtensionIfMissing(path, FileFormat.ClassesExtension);
     }
 
     public async Task<string?> LoadClassesPathAsync()
