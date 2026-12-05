@@ -531,4 +531,50 @@ public class FileCommandErrorHandlingTests
         Assert.Equal(originalJson, fs.File.ReadAllText(projectPath));
         Assert.Single(fs.Directory.GetFiles(fs.Path.GetDirectoryName(projectPath)!));
     }
+
+    [AvaloniaFact]
+    public async Task Load_project_with_null_polygonPoints_on_box_shows_error_and_stops_loading()
+    {
+        using var scope = new AppIoTestScope();
+        var fs = scope.FileSystem;
+        var imagePath = InMemoryFileSystem.PreparePath(fs, "imgs", "box.png");
+        fs.File.WriteAllBytes(imagePath, TinyPng);
+        var loadPath = InMemoryFileSystem.PreparePath(fs, "input.annotator.json");
+        var escapedImagePath = imagePath.Replace("\\", "\\\\", StringComparison.Ordinal);
+        var json = $$"""
+            {
+              "version": 1,
+              "classes": [{ "id": 0, "name": "cat", "colorArgb": "#FF4FC3F7" }],
+              "images": [
+                {
+                  "absolutePath": "{{escapedImagePath}}",
+                  "annotations": [
+                    {
+                      "id": "11111111-1111-1111-1111-111111111111",
+                      "classId": 0,
+                      "kind": 0,
+                      "box": { "x": 0.1, "y": 0.2, "width": 0.3, "height": 0.4 },
+                      "polygonPoints": null
+                    }
+                  ]
+                }
+              ]
+            }
+            """;
+        fs.File.WriteAllText(loadPath, json);
+
+        var ui = new StubUserInteractionService();
+        using var vm = new MainViewModel();
+        vm.AttachServices(new StubFileDialogService { LoadProjectPath = loadPath }, ui);
+
+        await vm.LoadProjectCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, ui.ShowValidationCallCount);
+        Assert.Equal("Could not load project", ui.LastTitle);
+        Assert.Contains(
+            ui.LastValidationResult!.Errors,
+            e => e.Contains("missing polygonPoints array", StringComparison.Ordinal));
+        Assert.Equal("Load project failed", vm.StatusText);
+        Assert.Empty(vm.ImageRows);
+    }
 }

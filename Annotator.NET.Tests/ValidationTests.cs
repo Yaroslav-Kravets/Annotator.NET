@@ -315,6 +315,41 @@ public class ValidationTests
     }
 
     [Fact]
+    public void ProjectStore_load_rejects_null_polygonPoints_on_box_annotation()
+    {
+        using var scope = new AppIoTestScope();
+        var fs = scope.FileSystem;
+        var imagePath = InMemoryFileSystem.PreparePath(fs, "imgs", "box.png");
+        fs.File.WriteAllBytes(imagePath, [1, 2, 3]);
+        var projectPath = InMemoryFileSystem.PreparePath(fs, "box-null-poly.annotator.json");
+        var escapedImagePath = imagePath.Replace("\\", "\\\\", StringComparison.Ordinal);
+        var json = $$"""
+            {
+              "version": 1,
+              "classes": [{ "id": 0, "name": "cat", "colorArgb": "#FF4FC3F7" }],
+              "images": [
+                {
+                  "absolutePath": "{{escapedImagePath}}",
+                  "annotations": [
+                    {
+                      "id": "11111111-1111-1111-1111-111111111111",
+                      "classId": 0,
+                      "kind": 0,
+                      "box": { "x": 0.1, "y": 0.2, "width": 0.3, "height": 0.4 },
+                      "polygonPoints": null
+                    }
+                  ]
+                }
+              ]
+            }
+            """;
+        fs.File.WriteAllText(projectPath, json);
+
+        var ex = Assert.Throws<ProjectValidationException>(() => ProjectStore.Load(projectPath));
+        Assert.Contains(ex.Result.Errors, e => e.Contains("missing polygonPoints array", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Public_service_entry_points_validate_null_arguments()
     {
         Assert.Throws<ArgumentNullException>(() => new ProjectValidationException(null!));

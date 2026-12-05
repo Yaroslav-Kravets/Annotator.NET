@@ -99,6 +99,11 @@ public static class ProjectValidator
                 result.AddError($"{imageLabel}, annotation {a}: unknown class id {ann.ClassId}.");
             }
 
+            if (ann.PolygonPoints is null)
+            {
+                result.AddError($"{imageLabel}, annotation {a}: missing polygonPoints array.");
+            }
+
             if (ann.Kind == AnnotationKind.Box)
             {
                 if (ann.Box is null)
@@ -112,7 +117,10 @@ public static class ProjectValidator
             }
             else if (ann.Kind == AnnotationKind.Polygon)
             {
-                ValidatePolygon(ann.PolygonPoints, $"{imageLabel}, annotation {a}", result);
+                if (ann.PolygonPoints is not null)
+                {
+                    ValidatePolygon(ann.PolygonPoints, $"{imageLabel}, annotation {a}", result);
+                }
             }
             else
             {
