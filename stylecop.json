@@ -1,0 +1,10 @@
+{
+  "$schema": "https://raw.githubusercontent.com/DotNetAnalyzers/StyleCopAnalyzers/master/StyleCop.Analyzers/StyleCop.Analyzers/Settings/stylecop.schema.json",
+  "settings": {
+    "documentationRules": {
+      "xmlHeader": false,
+      "companyName": "beeengine",
+      "copyrightText": "---------------------------------------------------------------------------\nProject: YOLO Image Annotator.NET\nCopyright (c) {companyName}\nAuthor: Yaroslav Kravets <beeengine1983@gmail.com>\n---------------------------------------------------------------------------"
+    }
+  }
+}

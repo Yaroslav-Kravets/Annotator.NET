@@ -1,0 +1,26 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate AI rules synchronization
+        run: bash ./scripts/validate-rules.sh
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Build (warnings as errors)
+        run: dotnet build Annotator.NET.sln --configuration Release -p:TreatWarningsAsErrors=true
+      - name: Test
+        run: dotnet test Annotator.NET.sln --configuration Release --no-build
