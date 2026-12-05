@@ -113,8 +113,55 @@ public class YoloFormatTests
         Assert.False(fs.Directory.Exists(fs.Path.Combine(exportRoot, "detect", "images", "val")));
         Assert.False(fs.Directory.Exists(fs.Path.Combine(exportRoot, "segment", "images", "val")));
         var yaml = fs.File.ReadAllText(fs.Path.Combine(exportRoot, "detect", "data.yaml"));
-        Assert.Contains("path: .", yaml, StringComparison.Ordinal);
+        Assert.Contains("\"path\": \".\"", yaml, StringComparison.Ordinal);
         Assert.DoesNotContain(exportRoot, yaml, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Export_data_yaml_double_quotes_pyyaml_sensitive_class_names()
+    {
+        using var scope = new AppIoTestScope();
+        var fs = scope.FileSystem;
+        var imagePath = InMemoryFileSystem.PreparePath(fs, "imgs", "sample.png");
+        fs.File.WriteAllBytes(imagePath, TinyPng);
+        var exportRoot = InMemoryFileSystem.PreparePath(fs, "out");
+
+        var project = new AnnotationProject
+        {
+            Classes =
+            {
+                new LabelClass { Id = 0, Name = "yes" },
+                new LabelClass { Id = 1, Name = "01" },
+                new LabelClass { Id = 2, Name = "null" },
+            },
+            Images =
+            {
+                new ImageItem
+                {
+                    AbsolutePath = imagePath,
+                    Annotations =
+                    {
+                        new Annotation
+                        {
+                            ClassId = 0,
+                            Kind = AnnotationKind.Box,
+                            Box = new NormalizedBox { X = 0.25, Y = 0.25, Width = 0.5, Height = 0.5 },
+                        },
+                    },
+                },
+            },
+        };
+
+        YoloExporter.Export(project, exportRoot);
+
+        var yaml = fs.File.ReadAllText(fs.Path.Combine(exportRoot, "detect", "data.yaml"));
+        Assert.Contains("0: \"yes\"", yaml, StringComparison.Ordinal);
+        Assert.Contains("1: \"01\"", yaml, StringComparison.Ordinal);
+        Assert.Contains("2: \"null\"", yaml, StringComparison.Ordinal);
+
+        var (reimported, validation) = YoloImporter.ImportFromDataYaml(fs.Path.Combine(exportRoot, "detect", "data.yaml"));
+        Assert.Empty(validation.Warnings);
+        Assert.Equal(new[] { "yes", "01", "null" }, reimported.Classes.Select(c => c.Name).ToArray());
     }
 
     [Fact]
@@ -368,11 +415,11 @@ public class YoloFormatTests
 
         var detectYaml = fs.File.ReadAllText(fs.Path.Combine(exportRoot, "detect", "data.yaml"));
         var segmentYaml = fs.File.ReadAllText(fs.Path.Combine(exportRoot, "segment", "data.yaml"));
-        Assert.Contains("0: cat", detectYaml, StringComparison.Ordinal);
-        Assert.Contains("1: bird", detectYaml, StringComparison.Ordinal);
+        Assert.Contains("0: \"cat\"", detectYaml, StringComparison.Ordinal);
+        Assert.Contains("1: \"bird\"", detectYaml, StringComparison.Ordinal);
         Assert.DoesNotContain("2:", detectYaml, StringComparison.Ordinal);
-        Assert.Contains("0: cat", segmentYaml, StringComparison.Ordinal);
-        Assert.Contains("1: bird", segmentYaml, StringComparison.Ordinal);
+        Assert.Contains("0: \"cat\"", segmentYaml, StringComparison.Ordinal);
+        Assert.Contains("1: \"bird\"", segmentYaml, StringComparison.Ordinal);
         Assert.DoesNotContain("2:", segmentYaml, StringComparison.Ordinal);
 
         var detectLines = fs.File.ReadAllLines(fs.Path.Combine(exportRoot, "detect", "labels", "train", "sparse.txt"));
@@ -435,8 +482,8 @@ public class YoloFormatTests
         YoloExporter.Export(project, exportRoot);
 
         var yaml = fs.File.ReadAllText(fs.Path.Combine(exportRoot, "detect", "data.yaml"));
-        Assert.Contains("0: alpha", yaml, StringComparison.Ordinal);
-        Assert.Contains("1: beta", yaml, StringComparison.Ordinal);
+        Assert.Contains("0: \"alpha\"", yaml, StringComparison.Ordinal);
+        Assert.Contains("1: \"beta\"", yaml, StringComparison.Ordinal);
         var label = fs.File.ReadAllText(fs.Path.Combine(exportRoot, "detect", "labels", "train", "offset.txt")).Trim();
         Assert.StartsWith("1 ", label, StringComparison.Ordinal);
     }

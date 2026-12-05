@@ -324,6 +324,7 @@ public static class YoloExporter
 
         var serializer = new SerializerBuilder()
             .WithNamingConvention(CamelCaseNamingConvention.Instance)
+            .WithEventEmitter(next => new DoubleQuotedStringYamlEventEmitter(next))
             .Build();
         fs.File.WriteAllText(fs.Path.Combine(datasetRoot, "data.yaml"), serializer.Serialize(dict));
     }
