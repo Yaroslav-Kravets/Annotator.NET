@@ -268,6 +268,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
         this.CanCancelBusyOperation = false;
     }
 
+    public void NotifyCloseBlockedWhileBusy(bool cancelling)
+    {
+        this.StatusText = cancelling
+            ? "Cancelling operation…"
+            : "Operation in progress…";
+    }
+
     public void MarkProjectClean()
     {
         this.history.MarkProjectClean();
@@ -1053,7 +1060,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 this.IsBusyIndeterminate = true;
             }
 
-            if (!string.IsNullOrWhiteSpace(p.Message))
+            if (!cts.IsCancellationRequested && !string.IsNullOrWhiteSpace(p.Message))
             {
                 this.StatusText = p.Message;
             }

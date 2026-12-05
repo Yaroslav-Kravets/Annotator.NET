@@ -6,6 +6,7 @@
 
 namespace Annotator.NET.Views;
 
+using System.ComponentModel;
 using System.Globalization;
 using System.Windows.Input;
 using Annotator.NET.Services;
@@ -14,6 +15,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 
 public partial class MainWindow : Window
@@ -21,6 +23,8 @@ public partial class MainWindow : Window
     private bool syncingView;
     private bool allowClose;
     private bool handlingClose;
+    private bool closeAfterBusy;
+    private MainViewModel? subscribedVm;
     private MenuItem? removeImageMenuItem;
 
     public MainWindow()
@@ -28,6 +32,7 @@ public partial class MainWindow : Window
         this.InitializeComponent();
         this.Title = AppBranding.DisplayName;
         this.Loaded += this.OnLoaded;
+        this.Closed += this.OnClosed;
         this.Closing += this.OnClosing;
         this.KeyDown += this.OnKeyDown;
         this.Canvas.ViewTransformChanged += (_, _) => this.SyncViewControls();
@@ -49,6 +54,17 @@ public partial class MainWindow : Window
     {
         if (this.DataContext is MainViewModel vm)
         {
+            if (!ReferenceEquals(this.subscribedVm, vm))
+            {
+                if (this.subscribedVm is not null)
+                {
+                    this.subscribedVm.PropertyChanged -= this.OnViewModelPropertyChanged;
+                }
+
+                this.subscribedVm = vm;
+                vm.PropertyChanged += this.OnViewModelPropertyChanged;
+            }
+
             if (this.removeImageMenuItem is not null)
             {
                 this.removeImageMenuItem.Command = vm.RemoveSelectedImageCommand;
@@ -99,6 +115,23 @@ public partial class MainWindow : Window
         if (vm.IsBusy)
         {
             e.Cancel = true;
+            if (this.closeAfterBusy)
+            {
+                vm.NotifyCloseBlockedWhileBusy(cancelling: true);
+                return;
+            }
+
+            if (vm.CanCancelBusyOperation)
+            {
+                this.closeAfterBusy = true;
+                vm.CancelBusyOperationCommand.Execute(null);
+                vm.NotifyCloseBlockedWhileBusy(cancelling: true);
+            }
+            else
+            {
+                vm.NotifyCloseBlockedWhileBusy(cancelling: false);
+            }
+
             return;
         }
 
@@ -125,6 +158,26 @@ public partial class MainWindow : Window
         finally
         {
             this.handlingClose = false;
+        }
+    }
+
+    private void OnClosed(object? sender, EventArgs e)
+    {
+        if (this.subscribedVm is not null)
+        {
+            this.subscribedVm.PropertyChanged -= this.OnViewModelPropertyChanged;
+            this.subscribedVm = null;
+        }
+    }
+
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(MainViewModel.IsBusy)
+            && this.subscribedVm is { IsBusy: false }
+            && this.closeAfterBusy)
+        {
+            this.closeAfterBusy = false;
+            Dispatcher.UIThread.Post(() => this.Close());
         }
     }
 
