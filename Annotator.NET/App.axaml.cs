@@ -6,11 +6,11 @@
 
 namespace Annotator.NET;
 
+using System.IO.Abstractions;
 using Annotator.NET.ViewModels;
 using Annotator.NET.Views;
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
-using System.IO.Abstractions;
 using Avalonia.Markup.Xaml;
 
 public partial class App : Application
