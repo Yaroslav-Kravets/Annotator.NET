@@ -966,6 +966,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
+        if (!await this.ConfirmDiscardOrSaveAsync("Import YOLO dataset"))
+        {
+            return;
+        }
+
         await this.RunFileOperationAsync("Could not import YOLO dataset", "YOLO import failed", "YOLO import cancelled", async () =>
         {
             var yaml = await this.dialogs.PickDataYamlAsync();

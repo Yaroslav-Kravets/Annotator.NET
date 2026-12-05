@@ -173,6 +173,124 @@ public class UnsavedChangesGuardTests
         Assert.True(scope.FileSystem.File.Exists(savePath));
     }
 
+    [AvaloniaFact]
+    public async Task Import_yolo_when_dirty_aborts_on_cancel()
+    {
+        using var scope = new AppIoTestScope();
+        var yamlPath = SaveSampleYoloDataset(scope, "importedClass");
+        var ui = new StubUserInteractionService { UnsavedChangesResult = UnsavedChangesChoice.Cancel };
+        using var vm = new MainViewModel();
+        vm.AttachServices(new StubFileDialogService { DataYamlPath = yamlPath }, ui);
+        vm.AddClassCommand.Execute(null);
+
+        await vm.ImportYoloCommand.ExecuteAsync(null);
+        await vm.WaitForImageLoadAsync();
+
+        Assert.Equal(1, ui.ConfirmUnsavedChangesCallCount);
+        Assert.Equal("Import YOLO dataset", ui.LastUnsavedChangesTitle);
+        Assert.True(vm.IsDirty);
+        Assert.Single(vm.Classes);
+        Assert.Equal("class0", vm.Classes[0].Name);
+        Assert.Empty(vm.ImageRows);
+    }
+
+    [AvaloniaFact]
+    public async Task Import_yolo_when_dirty_imports_on_discard()
+    {
+        using var scope = new AppIoTestScope();
+        var yamlPath = SaveSampleYoloDataset(scope, "importedClass");
+        var ui = new StubUserInteractionService { UnsavedChangesResult = UnsavedChangesChoice.Discard };
+        using var vm = new MainViewModel();
+        vm.AttachServices(new StubFileDialogService { DataYamlPath = yamlPath }, ui);
+        vm.ProjectFilePath = "/kept/original.annotator.json";
+        vm.AddClassCommand.Execute(null);
+
+        await vm.ImportYoloCommand.ExecuteAsync(null);
+        await vm.WaitForImageLoadAsync();
+
+        Assert.Equal(1, ui.ConfirmUnsavedChangesCallCount);
+        Assert.True(vm.IsDirty);
+        Assert.Single(vm.Classes);
+        Assert.Equal("importedClass", vm.Classes[0].Name);
+        Assert.Single(vm.ImageRows);
+        Assert.Null(vm.ProjectFilePath);
+    }
+
+    [AvaloniaFact]
+    public async Task Import_yolo_when_dirty_saves_before_importing_on_save()
+    {
+        using var scope = new AppIoTestScope();
+        var currentSavePath = InMemoryFileSystem.PreparePath(scope.FileSystem, "current.annotator.json");
+        var yamlPath = SaveSampleYoloDataset(scope, "importedClass");
+        var ui = new StubUserInteractionService { UnsavedChangesResult = UnsavedChangesChoice.Save };
+        using var vm = new MainViewModel();
+        vm.AttachServices(
+            new StubFileDialogService
+            {
+                SaveProjectPath = () => currentSavePath,
+                DataYamlPath = yamlPath,
+            },
+            ui);
+        vm.AddClassCommand.Execute(null);
+
+        await vm.ImportYoloCommand.ExecuteAsync(null);
+        await vm.WaitForImageLoadAsync();
+
+        Assert.Equal(1, ui.ConfirmUnsavedChangesCallCount);
+        Assert.True(scope.FileSystem.File.Exists(currentSavePath));
+        var (savedCurrent, _) = ProjectStore.Load(currentSavePath);
+        Assert.Single(savedCurrent.Classes);
+        Assert.Equal("class0", savedCurrent.Classes[0].Name);
+
+        Assert.Single(vm.Classes);
+        Assert.Equal("importedClass", vm.Classes[0].Name);
+        Assert.Single(vm.ImageRows);
+        Assert.Null(vm.ProjectFilePath);
+    }
+
+    [AvaloniaFact]
+    public async Task Import_yolo_when_dirty_aborts_when_save_is_cancelled()
+    {
+        using var scope = new AppIoTestScope();
+        var yamlPath = SaveSampleYoloDataset(scope, "importedClass");
+        var ui = new StubUserInteractionService { UnsavedChangesResult = UnsavedChangesChoice.Save };
+        using var vm = new MainViewModel();
+        vm.AttachServices(
+            new StubFileDialogService
+            {
+                SaveProjectPath = () => null,
+                DataYamlPath = yamlPath,
+            },
+            ui);
+        vm.AddClassCommand.Execute(null);
+
+        await vm.ImportYoloCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, ui.ConfirmUnsavedChangesCallCount);
+        Assert.True(vm.IsDirty);
+        Assert.Single(vm.Classes);
+        Assert.Equal("class0", vm.Classes[0].Name);
+        Assert.Empty(vm.ImageRows);
+    }
+
+    [AvaloniaFact]
+    public async Task Import_yolo_when_clean_skips_prompt()
+    {
+        using var scope = new AppIoTestScope();
+        var yamlPath = SaveSampleYoloDataset(scope, "importedClass");
+        var ui = new StubUserInteractionService { UnsavedChangesResult = UnsavedChangesChoice.Cancel };
+        using var vm = new MainViewModel();
+        vm.AttachServices(new StubFileDialogService { DataYamlPath = yamlPath }, ui);
+
+        await vm.ImportYoloCommand.ExecuteAsync(null);
+        await vm.WaitForImageLoadAsync();
+
+        Assert.Equal(0, ui.ConfirmUnsavedChangesCallCount);
+        Assert.Single(vm.Classes);
+        Assert.Equal("importedClass", vm.Classes[0].Name);
+        Assert.Single(vm.ImageRows);
+    }
+
     private static string SaveSampleProject(AppIoTestScope scope, string fileName, string className)
     {
         var fs = scope.FileSystem;
@@ -186,5 +304,17 @@ public class UnsavedChangesGuardTests
         };
         ProjectStore.Save(project, projectPath);
         return projectPath;
+    }
+
+    private static string SaveSampleYoloDataset(AppIoTestScope scope, string className)
+    {
+        var fs = scope.FileSystem;
+        var imgPath = InMemoryFileSystem.PreparePath(fs, "ds", "images", "train", $"{className}.png");
+        fs.File.WriteAllBytes(imgPath, TinyPng);
+        var labelPath = InMemoryFileSystem.PreparePath(fs, "ds", "labels", "train", $"{className}.txt");
+        fs.File.WriteAllText(labelPath, "0 0.5 0.5 0.4 0.4\n");
+        var yamlPath = InMemoryFileSystem.PreparePath(fs, "ds", "data.yaml");
+        fs.File.WriteAllText(yamlPath, $"path: .\ntrain: images/train\nnames:\n  - {className}\n");
+        return yamlPath;
     }
 }
