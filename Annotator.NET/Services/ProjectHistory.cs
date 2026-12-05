@@ -18,7 +18,6 @@ public sealed class ProjectHistory
     private long nextFileEpoch = 1;
     private int index;
     private long cleanStepId;
-    private long classesCleanStepId;
     private int depth;
 
     public ProjectHistory(AnnotationProject project)
@@ -29,7 +28,6 @@ public sealed class ProjectHistory
         this.steps.Add(new HistoryStep(id, ProjectSnapshot.Capture(project), epoch));
         this.epochFilePaths[epoch] = null;
         this.cleanStepId = id;
-        this.classesCleanStepId = id;
     }
 
     internal ProjectSnapshot CurrentSnapshot => this.steps[this.index].Snapshot;
@@ -45,8 +43,6 @@ public sealed class ProjectHistory
     public bool CanRedo => this.index < this.steps.Count - 1 && this.depth == 0 && !this.IsSuppressed;
 
     public bool IsProjectDirty => this.steps[this.index].Id != this.cleanStepId;
-
-    public bool AreClassesDirty => this.steps[this.index].Id != this.classesCleanStepId;
 
     public void BeginBatch()
     {
@@ -193,8 +189,6 @@ public sealed class ProjectHistory
 
     public void MarkProjectClean() => this.cleanStepId = this.steps[this.index].Id;
 
-    public void MarkClassesClean() => this.classesCleanStepId = this.steps[this.index].Id;
-
     public void SetCurrentProjectFilePath(string? projectFilePath)
     {
         this.epochFilePaths[this.steps[this.index].FileEpoch] = projectFilePath;
@@ -217,7 +211,7 @@ public sealed class ProjectHistory
         this.PruneUnusedEpochs();
     }
 
-    public void Reset(AnnotationProject project, bool projectClean, bool classesClean)
+    public void Reset(AnnotationProject project, bool projectClean)
     {
         ArgumentNullException.ThrowIfNull(project);
         var id = this.nextStepId++;
@@ -229,7 +223,6 @@ public sealed class ProjectHistory
         this.index = 0;
         this.depth = 0;
         this.cleanStepId = projectClean ? id : 0;
-        this.classesCleanStepId = classesClean ? id : 0;
     }
 
     private (ProjectSnapshot Snapshot, bool RestoresProjectFilePath, string? ProjectFilePath) RestoreCurrentSnapshot(long previousEpoch)

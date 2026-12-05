@@ -100,8 +100,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private bool isDirty;
     [ObservableProperty]
-    private bool classesDirty;
-    [ObservableProperty]
     private bool hasCurrentImage;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsNotBusy))]
@@ -249,9 +247,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
     partial void OnIsDirtyChanged(bool value) =>
         this.SaveProjectCommand.NotifyCanExecuteChanged();
 
-    partial void OnClassesDirtyChanged(bool value) =>
-        this.SaveClassesCommand.NotifyCanExecuteChanged();
-
     partial void OnIsBusyChanged(bool value) =>
         this.RefreshImageSwitchLock();
 
@@ -268,12 +263,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public void MarkProjectClean()
     {
         this.history.MarkProjectClean();
-        this.OnHistoryChanged();
-    }
-
-    public void MarkClassesClean()
-    {
-        this.history.MarkClassesClean();
         this.OnHistoryChanged();
     }
 
@@ -379,7 +368,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private void OnHistoryChanged()
     {
         this.IsDirty = this.history.IsProjectDirty;
-        this.ClassesDirty = this.history.AreClassesDirty;
         this.UndoCommand.NotifyCanExecuteChanged();
         this.RedoCommand.NotifyCanExecuteChanged();
         this.SaveClassesCommand.NotifyCanExecuteChanged();
@@ -816,7 +804,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
             this.ClassesFilePath = path;
             this.StatusText = $"Exported classes to {path}";
-            this.MarkClassesClean();
         });
     }
 
@@ -867,7 +854,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
             this.ClassesFilePath = path;
             this.StatusText = $"Imported classes from {path}";
-            this.MarkClassesClean();
             if (validation.Warnings.Count > 0)
             {
                 await this.ui.ShowValidationAsync("Import classes — warnings", validation);
@@ -1249,7 +1235,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             this.history.IsSuppressed = false;
         }
 
-        this.history.Reset(this.Project, projectClean: !markProjectDirty, classesClean: this.Classes.Count == 0);
+        this.history.Reset(this.Project, projectClean: !markProjectDirty);
         this.OnHistoryChanged();
     }
 

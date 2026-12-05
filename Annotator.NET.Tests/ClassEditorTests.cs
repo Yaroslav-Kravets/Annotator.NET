@@ -127,7 +127,6 @@ public class ClassEditorTests
         Assert.Equal("bee", vm.Classes[0].Name);
         Assert.Equal("#FF010203", vm.Classes[0].ColorArgb);
         Assert.Equal(id, vm.SelectedClassId);
-        Assert.True(vm.ClassesDirty);
 
         vm.UndoCommand.Execute(null);
 
@@ -141,7 +140,6 @@ public class ClassEditorTests
         var vm = new MainViewModel();
         vm.AddClassCommand.Execute(null);
         vm.MarkProjectClean();
-        vm.MarkClassesClean();
         var current = vm.Classes[0];
 
         vm.ApplyEditedClasses(new[]
@@ -150,7 +148,6 @@ public class ClassEditorTests
         });
 
         Assert.False(vm.IsDirty);
-        Assert.False(vm.ClassesDirty);
     }
 
     [AvaloniaFact]
@@ -186,7 +183,6 @@ public class ClassEditorTests
         Assert.Equal("wasp", vm.Classes[1].Name);
         Assert.Equal(0, vm.SelectedClassId);
         Assert.Same(vm.Classes[0], vm.SelectedClassItem);
-        Assert.False(vm.ClassesDirty);
         Assert.True(vm.IsDirty);
     }
 
@@ -242,7 +238,6 @@ public class ClassEditorTests
         Assert.Same(originalClass, vm.Classes[0]);
         Assert.Equal("class0", vm.Classes[0].Name);
         Assert.Null(vm.ClassesFilePath);
-        Assert.True(vm.ClassesDirty);
         Assert.Equal(previousStatus, vm.StatusText);
     }
 

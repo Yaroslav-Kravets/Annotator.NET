@@ -89,24 +89,7 @@ public class UndoHistoryTests
 
         vm.AddClassCommand.Execute(null);
         Assert.True(vm.IsDirty);
-        Assert.True(vm.ClassesDirty);
         Assert.True(vm.SaveProjectCommand.CanExecute(null));
-    }
-
-    [Fact]
-    public void MarkClassesClean_undo_then_branching_edit_keeps_classes_dirty()
-    {
-        var vm = new MainViewModel();
-        vm.AddClassCommand.Execute(null);
-        vm.AddClassCommand.Execute(null);
-        vm.MarkClassesClean();
-        Assert.False(vm.ClassesDirty);
-
-        vm.UndoCommand.Execute(null);
-        Assert.True(vm.ClassesDirty);
-
-        vm.AddClassCommand.Execute(null);
-        Assert.True(vm.ClassesDirty);
     }
 
     [Fact]

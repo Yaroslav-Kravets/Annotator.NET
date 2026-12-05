@@ -43,20 +43,19 @@ public class CommandAvailabilityTests
         vm.AddClassCommand.Execute(null);
 
         Assert.True(vm.IsDirty);
-        Assert.True(vm.ClassesDirty);
         Assert.True(vm.SaveProjectCommand.CanExecute(null));
         Assert.True(vm.SaveClassesCommand.CanExecute(null));
         Assert.True(vm.EditClassesCommand.CanExecute(null));
     }
 
     [Fact]
-    public void Export_classes_stays_enabled_when_classes_are_clean()
+    public void Export_classes_stays_enabled_when_project_is_clean()
     {
         var vm = new MainViewModel();
         vm.AddClassCommand.Execute(null);
-        vm.MarkClassesClean();
+        vm.MarkProjectClean();
 
-        Assert.False(vm.ClassesDirty);
+        Assert.False(vm.IsDirty);
         Assert.True(vm.SaveClassesCommand.CanExecute(null));
     }
 
