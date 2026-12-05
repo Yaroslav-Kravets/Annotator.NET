@@ -399,6 +399,112 @@ public class ValidationTests
     }
 
     [Fact]
+    public void ProjectValidator_rejects_duplicate_image_absolutePath()
+    {
+        var path = "/data/same.png";
+        var project = new AnnotationProject
+        {
+            Classes = [new LabelClass { Id = 0, Name = "cat", ColorArgb = "#FF4FC3F7" }],
+            Images =
+            [
+                new ImageItem { AbsolutePath = path },
+                new ImageItem { AbsolutePath = path },
+            ],
+        };
+
+        var result = ProjectValidator.Validate(project);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, e => e.Contains("duplicate absolutePath", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ProjectValidator_rejects_duplicate_annotation_id_on_same_image()
+    {
+        var id = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+        var project = new AnnotationProject
+        {
+            Classes = [new LabelClass { Id = 0, Name = "cat", ColorArgb = "#FF4FC3F7" }],
+            Images =
+            [
+                new ImageItem
+                {
+                    AbsolutePath = "a.png",
+                    Annotations =
+                    [
+                        CreateBoxAnnotation(id),
+                        CreateBoxAnnotation(id),
+                    ],
+                },
+            ],
+        };
+
+        var result = ProjectValidator.Validate(project);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, e => e.Contains("duplicate annotation id", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ProjectValidator_rejects_duplicate_annotation_id_across_images()
+    {
+        var id = Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+        var project = new AnnotationProject
+        {
+            Classes = [new LabelClass { Id = 0, Name = "cat", ColorArgb = "#FF4FC3F7" }],
+            Images =
+            [
+                new ImageItem
+                {
+                    AbsolutePath = "a.png",
+                    Annotations = [CreateBoxAnnotation(id)],
+                },
+                new ImageItem
+                {
+                    AbsolutePath = "b.png",
+                    Annotations = [CreateBoxAnnotation(id)],
+                },
+            ],
+        };
+
+        var result = ProjectValidator.Validate(project);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, e => e.Contains("duplicate annotation id", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ProjectValidator_rejects_empty_annotation_id()
+    {
+        var project = new AnnotationProject
+        {
+            Classes = [new LabelClass { Id = 0, Name = "cat", ColorArgb = "#FF4FC3F7" }],
+            Images =
+            [
+                new ImageItem
+                {
+                    AbsolutePath = "a.png",
+                    Annotations = [CreateBoxAnnotation(Guid.Empty)],
+                },
+            ],
+        };
+
+        var result = ProjectValidator.Validate(project);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, e => e.Contains("empty annotation id", StringComparison.Ordinal));
+    }
+
+    private static Annotation CreateBoxAnnotation(Guid id) =>
+        new()
+        {
+            Id = id,
+            ClassId = 0,
+            Kind = AnnotationKind.Box,
+            Box = new NormalizedBox { X = 0.1, Y = 0.1, Width = 0.2, Height = 0.2 },
+        };
+
+    [Fact]
     public void ManualContent_loads_embedded_manual_without_contradictory_import_note()
     {
         var manual = ManualContent.Load();

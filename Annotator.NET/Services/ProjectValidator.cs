@@ -40,6 +40,9 @@ public static class ProjectValidator
             return result;
         }
 
+        var firstImageIndexByPath = new Dictionary<string, int>(project.Images.Count, PathComparer);
+        var projectAnnotationIds = new HashSet<Guid>();
+
         for (var i = 0; i < project.Images.Count; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -62,6 +65,15 @@ public static class ProjectValidator
                 continue;
             }
 
+            if (firstImageIndexByPath.TryGetValue(img.AbsolutePath, out var firstIndex))
+            {
+                result.AddError($"{label}: duplicate absolutePath (already used by image[{firstIndex}]).");
+            }
+            else
+            {
+                firstImageIndexByPath.Add(img.AbsolutePath, i);
+            }
+
             if (!AppIo.FileSystem.File.Exists(img.AbsolutePath))
             {
                 result.AddWarning($"{label}: file not found on disk.");
@@ -73,18 +85,24 @@ public static class ProjectValidator
                 continue;
             }
 
-            ValidateAnnotations(img.Annotations, classIds, label, result);
+            ValidateAnnotations(img.Annotations, classIds, label, projectAnnotationIds, result);
         }
 
         return result;
     }
 
+    private static StringComparer PathComparer =>
+        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
     private static void ValidateAnnotations(
         List<Annotation> annotations,
         IReadOnlySet<int> validIds,
         string imageLabel,
+        HashSet<Guid> projectAnnotationIds,
         ValidationResult result)
     {
+        ArgumentNullException.ThrowIfNull(projectAnnotationIds);
+
         for (var a = 0; a < annotations.Count; a++)
         {
             var ann = annotations[a];
@@ -92,6 +110,15 @@ public static class ProjectValidator
             {
                 result.AddError($"{imageLabel}, annotation {a}: entry is null.");
                 continue;
+            }
+
+            if (ann.Id == Guid.Empty)
+            {
+                result.AddError($"{imageLabel}, annotation {a}: missing or empty annotation id.");
+            }
+            else if (!projectAnnotationIds.Add(ann.Id))
+            {
+                result.AddError($"{imageLabel}, annotation {a}: duplicate annotation id {ann.Id}.");
             }
 
             if (!validIds.Contains(ann.ClassId))
