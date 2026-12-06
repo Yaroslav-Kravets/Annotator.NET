@@ -46,6 +46,7 @@ public static class YoloImporter
 
         CollectSplitImagePaths(fs, datasetRoot, "train", GetNode(root, "train"), seenImages, imagePaths, validation, cancellationToken);
         CollectSplitImagePaths(fs, datasetRoot, "val", GetNode(root, "val"), seenImages, imagePaths, validation, cancellationToken);
+        CollectSplitImagePaths(fs, datasetRoot, "test", GetNode(root, "test"), seenImages, imagePaths, validation, cancellationToken);
 
         for (var i = 0; i < imagePaths.Count; i++)
         {
@@ -116,7 +117,12 @@ public static class YoloImporter
             throw Fail("data.yaml 'path' must be a string.");
         }
 
-        var pathValue = scalar.Value?.Trim();
+        if (IsAbsentYamlScalar(scalar))
+        {
+            return yamlDir;
+        }
+
+        var pathValue = scalar.Value!.Trim();
         if (string.IsNullOrEmpty(pathValue))
         {
             return yamlDir;
@@ -210,6 +216,11 @@ public static class YoloImporter
             return;
         }
 
+        if (spec is YamlScalarNode absentScalar && IsAbsentYamlScalar(absentScalar))
+        {
+            return;
+        }
+
         foreach (var fullImagePath in ResolveImagePaths(fs, datasetRoot, splitName, spec, validation, cancellationToken))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -277,37 +288,7 @@ public static class YoloImporter
         cancellationToken.ThrowIfCancellationRequested();
         if (spec is YamlScalarNode scalar)
         {
-            var value = scalar.Value?.Trim() ?? string.Empty;
-            if (string.IsNullOrEmpty(value))
-            {
-                throw Fail($"data.yaml '{splitName}' path is empty.");
-            }
-
-            if (value.EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
-            {
-                return ResolveImageListFile(fs, datasetRoot, splitName, value, validation, cancellationToken);
-            }
-
-            var dir = fs.Path.IsPathRooted(value) ? value : fs.Path.Combine(datasetRoot, value);
-            if (!fs.Directory.Exists(dir))
-            {
-                throw Fail($"data.yaml '{splitName}': folder not found ({dir}).");
-            }
-
-            var validImages = new List<string>();
-            foreach (var file in ImageFileScanner.FromFolder(fs, dir, cancellationToken))
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (fs.FileInfo.New(file).Length == 0)
-                {
-                    validation.AddWarning($"{fs.Path.GetFileName(file)}: skipped empty image file.");
-                    continue;
-                }
-
-                validImages.Add(file);
-            }
-
-            return validImages;
+            return ResolveScalarSplitPath(fs, datasetRoot, splitName, scalar, validation, cancellationToken);
         }
 
         if (spec is YamlSequenceNode list)
@@ -315,13 +296,147 @@ public static class YoloImporter
             var results = new List<string>();
             foreach (var child in list.Children)
             {
-                results.AddRange(ResolveImagePaths(fs, datasetRoot, splitName, child, validation, cancellationToken));
+                if (child is not YamlScalarNode childScalar)
+                {
+                    throw Fail($"data.yaml '{splitName}' list entries must be paths.");
+                }
+
+                if (IsAbsentYamlScalar(childScalar))
+                {
+                    continue;
+                }
+
+                results.AddRange(ResolveScalarSplitPath(fs, datasetRoot, splitName, childScalar, validation, cancellationToken));
             }
 
             return results;
         }
 
         throw Fail($"data.yaml '{splitName}' must be a path or list of paths.");
+    }
+
+    private static IEnumerable<string> ResolveScalarSplitPath(
+        IFileSystem fs,
+        string datasetRoot,
+        string splitName,
+        YamlScalarNode scalar,
+        ValidationResult validation,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (IsAbsentYamlScalar(scalar))
+        {
+            return [];
+        }
+
+        var value = scalar.Value!.Trim();
+        if (value.EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
+        {
+            return ResolveImageListFile(fs, datasetRoot, splitName, value, validation, cancellationToken);
+        }
+
+        var dir = fs.Path.IsPathRooted(value) ? value : fs.Path.Combine(datasetRoot, value);
+        if (!fs.Directory.Exists(dir))
+        {
+            throw Fail($"data.yaml '{splitName}': folder not found ({dir}).");
+        }
+
+        return CollectValidImagesFromSplitFolder(fs, dir, splitName, validation, cancellationToken);
+    }
+
+    private static List<string> CollectValidImagesFromSplitFolder(
+        IFileSystem fs,
+        string dir,
+        string splitName,
+        ValidationResult validation,
+        CancellationToken cancellationToken)
+    {
+        var validImages = new List<string>();
+        try
+        {
+            foreach (var file in EnumerateSplitImageFiles(fs, dir, cancellationToken))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (TryAcceptImageFile(fs, file, validation))
+                {
+                    validImages.Add(file);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            validation.AddWarning($"{splitName}: could not enumerate all images in '{dir}' ({ex.Message}).");
+        }
+
+        return validImages;
+    }
+
+    private static IEnumerable<string> EnumerateSplitImageFiles(
+        IFileSystem fs,
+        string dir,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!fs.Directory.Exists(dir))
+        {
+            yield break;
+        }
+
+        var files = new List<string>();
+        foreach (var file in fs.Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (ImageFileScanner.IsSupportedImagePath(fs, file))
+            {
+                files.Add(fs.Path.GetFullPath(file));
+            }
+        }
+
+        files.Sort(StringComparer.Ordinal);
+        foreach (var file in files)
+        {
+            yield return file;
+        }
+    }
+
+    private static bool TryAcceptImageFile(IFileSystem fs, string path, ValidationResult validation)
+    {
+        try
+        {
+            if (fs.FileInfo.New(path).Length == 0)
+            {
+                validation.AddWarning($"{fs.Path.GetFileName(path)}: skipped empty image file.");
+                return false;
+            }
+
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            validation.AddWarning($"{fs.Path.GetFileName(path)}: skipped unreadable image file ({ex.Message}).");
+            return false;
+        }
+    }
+
+    private static bool IsAbsentYamlScalar(YamlScalarNode scalar)
+    {
+        if (string.Equals(scalar.Tag.ToString(), "tag:yaml.org,2002:null", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        var value = scalar.Value;
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return true;
+        }
+
+        if (scalar.Style != ScalarStyle.Plain)
+        {
+            return false;
+        }
+
+        return value.Equals("null", StringComparison.OrdinalIgnoreCase) || value == "~";
     }
 
     private static List<string> ResolveImageListFile(
@@ -375,9 +490,17 @@ public static class YoloImporter
                 continue;
             }
 
-            if (fs.FileInfo.New(path).Length == 0)
+            try
             {
-                validation.AddWarning($"{listName}, line {i + 1}: skipped empty image file '{trimmed}'.");
+                if (fs.FileInfo.New(path).Length == 0)
+                {
+                    validation.AddWarning($"{listName}, line {i + 1}: skipped empty image file '{trimmed}'.");
+                    continue;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                validation.AddWarning($"{listName}, line {i + 1}: skipped unreadable image file '{trimmed}' ({ex.Message}).");
                 continue;
             }
 
