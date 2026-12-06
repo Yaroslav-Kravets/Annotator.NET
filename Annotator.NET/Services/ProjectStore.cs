@@ -53,8 +53,15 @@ public static class ProjectStore
         {
             var text = fileSystem.File.ReadAllText(path);
             cancellationToken.ThrowIfCancellationRequested();
-            project = JsonSerializer.Deserialize<AnnotationProject>(text, Options)
-                      ?? new AnnotationProject();
+            var deserialized = JsonSerializer.Deserialize<AnnotationProject>(text, Options);
+            if (deserialized is null)
+            {
+                var vr = new ValidationResult();
+                vr.AddError("Project file is null or empty.");
+                throw new ProjectValidationException(vr);
+            }
+
+            project = deserialized;
         }
         catch (JsonException ex)
         {

@@ -6,8 +6,11 @@
 
 namespace Annotator.NET.Models;
 
+using System.Text.Json.Serialization;
+
 public sealed class Annotation
 {
+    [JsonRequired]
     public Guid Id { get; set; } = Guid.NewGuid();
 
     public int ClassId { get; set; }

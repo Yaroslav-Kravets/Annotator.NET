@@ -35,6 +35,12 @@ public static class ProjectValidator
             return result;
         }
 
+        if (project.Classes.Count == 0)
+        {
+            result.AddError("Project must contain at least one class.");
+            return result;
+        }
+
         var classIds = ClassListValidator.ValidateClasses(project.Classes, result);
 
         if (project.Images is null)

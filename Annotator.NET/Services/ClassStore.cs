@@ -53,8 +53,15 @@ public static class ClassStore
         {
             var text = fileSystem.File.ReadAllText(path);
             cancellationToken.ThrowIfCancellationRequested();
-            file = JsonSerializer.Deserialize<ClassListFile>(text, Options)
-                   ?? new ClassListFile();
+            var deserialized = JsonSerializer.Deserialize<ClassListFile>(text, Options);
+            if (deserialized is null)
+            {
+                var vr = new ValidationResult();
+                vr.AddError("Class file is null or empty.");
+                throw new ProjectValidationException(vr);
+            }
+
+            file = deserialized;
         }
         catch (JsonException ex)
         {

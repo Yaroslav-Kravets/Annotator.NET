@@ -68,6 +68,113 @@ public class ValidationTests
     }
 
     [Fact]
+    public void ProjectStore_load_rejects_null_root()
+    {
+        using var scope = new TestFileSystemScope();
+        var path = InMemoryFileSystem.PreparePath(scope.FileSystem, "null-root.annotator.json");
+        scope.FileSystem.File.WriteAllText(path, "null");
+
+        var ex = Assert.Throws<ProjectValidationException>(() => ProjectStore.Load(scope.FileSystem, path));
+
+        Assert.Contains(ex.Result.Errors, e => e.Contains("null or empty", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ClassStore_load_rejects_null_root()
+    {
+        using var scope = new TestFileSystemScope();
+        var path = InMemoryFileSystem.PreparePath(scope.FileSystem, "null-root.annotator-classes.json");
+        scope.FileSystem.File.WriteAllText(path, "null");
+
+        var ex = Assert.Throws<ProjectValidationException>(() => ClassStore.Load(scope.FileSystem, path));
+
+        Assert.Contains(ex.Result.Errors, e => e.Contains("null or empty", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("{\"foo\":\"bar\"}")]
+    public void ProjectStore_load_rejects_missing_required_top_level_properties(string json)
+    {
+        using var scope = new TestFileSystemScope();
+        var path = InMemoryFileSystem.PreparePath(scope.FileSystem, "invalid-shape.annotator.json");
+        scope.FileSystem.File.WriteAllText(path, json);
+
+        var ex = Assert.Throws<ProjectValidationException>(() => ProjectStore.Load(scope.FileSystem, path));
+
+        Assert.Contains(ex.Result.Errors, e => e.Contains("Invalid JSON", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ProjectStore_load_rejects_empty_classes_array()
+    {
+        using var scope = new TestFileSystemScope();
+        var path = InMemoryFileSystem.PreparePath(scope.FileSystem, "empty-classes.annotator.json");
+        const string json = """
+            {
+              "version": 1,
+              "classes": [],
+              "images": []
+            }
+            """;
+        scope.FileSystem.File.WriteAllText(path, json);
+
+        var ex = Assert.Throws<ProjectValidationException>(() => ProjectStore.Load(scope.FileSystem, path));
+
+        Assert.Contains(ex.Result.Errors, e => e.Contains("at least one class", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ProjectValidator_rejects_empty_classes_list()
+    {
+        var project = new AnnotationProject
+        {
+            Classes = [],
+            Images = [],
+        };
+
+        var result = ProjectValidator.Validate(InMemoryFileSystem.Create(), project);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, e => e.Contains("at least one class", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ProjectStore_load_rejects_annotation_without_id()
+    {
+        using var scope = new TestFileSystemScope();
+        var fs = scope.FileSystem;
+        var imagePath = InMemoryFileSystem.PreparePath(fs, "imgs", "box.png");
+        fs.File.WriteAllBytes(imagePath, [1, 2, 3]);
+        var projectPath = InMemoryFileSystem.PreparePath(fs, "missing-id.annotator.json");
+        var escapedImagePath = imagePath.Replace("\\", "\\\\", StringComparison.Ordinal);
+        var json = $$"""
+            {
+              "version": 1,
+              "classes": [{ "id": 0, "name": "cat", "colorArgb": "#FF4FC3F7" }],
+              "images": [
+                {
+                  "absolutePath": "{{escapedImagePath}}",
+                  "annotations": [
+                    {
+                      "classId": 0,
+                      "kind": 0,
+                      "box": { "x": 0.1, "y": 0.2, "width": 0.3, "height": 0.4 },
+                      "polygonPoints": []
+                    }
+                  ]
+                }
+              ]
+            }
+            """;
+        fs.File.WriteAllText(projectPath, json);
+
+        var ex = Assert.Throws<ProjectValidationException>(() => ProjectStore.Load(fs, projectPath));
+
+        Assert.Contains(ex.Result.Errors, e => e.Contains("Invalid JSON", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void ProjectValidator_uses_injected_filesystem_for_image_existence_warning()
     {
         using var scope = new TestFileSystemScope();
@@ -120,7 +227,12 @@ public class ValidationTests
                 { "absolutePath": "/data/a.png", "annotations": null },
                 {
                   "absolutePath": "/data/b.png",
-                  "annotations": [{ "classId": 0, "kind": 1, "polygonPoints": null }]
+                  "annotations": [{
+                    "id": "22222222-2222-2222-2222-222222222222",
+                    "classId": 0,
+                    "kind": 1,
+                    "polygonPoints": null
+                  }]
                 }
               ]
             }

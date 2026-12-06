@@ -10,8 +10,10 @@ using System.Text.Json.Serialization;
 
 public sealed class ImageItem
 {
+    [JsonRequired]
     public string AbsolutePath { get; set; } = string.Empty;
 
+    [JsonRequired]
     public List<Annotation> Annotations { get; set; } = new();
 
     [JsonIgnore]
