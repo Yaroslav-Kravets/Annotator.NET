@@ -10,6 +10,10 @@ using Annotator.NET.Services;
 
 internal sealed class StubUserInteractionService : IUserInteractionService
 {
+    public Func<Task>? BeforeConfirmAsync { get; set; }
+
+    public Func<Task>? BeforeConfirmClassImportAsync { get; set; }
+
     public bool ConfirmResult { get; set; }
 
     public UnsavedChangesChoice UnsavedChangesResult { get; set; } = UnsavedChangesChoice.Discard;
@@ -48,11 +52,19 @@ internal sealed class StubUserInteractionService : IUserInteractionService
         return Task.CompletedTask;
     }
 
-    public Task<bool> ConfirmAsync(
+    public async Task<bool> ConfirmAsync(
         string title,
         string message,
         DialogIcon icon = DialogIcon.Question,
-        bool isDefaultConfirm = false) => Task.FromResult(this.ConfirmResult);
+        bool isDefaultConfirm = false)
+    {
+        if (this.BeforeConfirmAsync is not null)
+        {
+            await this.BeforeConfirmAsync();
+        }
+
+        return this.ConfirmResult;
+    }
 
     public Task<bool> ConfirmWithListAsync(
         string title,
@@ -79,9 +91,14 @@ internal sealed class StubUserInteractionService : IUserInteractionService
         return Task.FromResult(this.UnsavedChangesResult);
     }
 
-    public Task<ClassImportChoice> ConfirmClassImportAsync(string title, string message)
+    public async Task<ClassImportChoice> ConfirmClassImportAsync(string title, string message)
     {
         this.ConfirmClassImportCallCount++;
-        return Task.FromResult(this.ClassImportResult);
+        if (this.BeforeConfirmClassImportAsync is not null)
+        {
+            await this.BeforeConfirmClassImportAsync();
+        }
+
+        return this.ClassImportResult;
     }
 }

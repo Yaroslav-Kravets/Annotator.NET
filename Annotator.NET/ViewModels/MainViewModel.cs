@@ -657,7 +657,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var display = this.SelectedRow.Display;
+        var row = this.SelectedRow;
+        var display = row.Display;
         var ok = await this.ui.ConfirmAsync(
             "Remove image",
             $"Remove \"{display}\" from the project? The file on disk is kept; annotations on this image are removed from the project.");
@@ -666,8 +667,17 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var row = this.SelectedRow;
+        if (!this.CanLeaveImage())
+        {
+            return;
+        }
+
         var idx = this.ImageRows.IndexOf(row);
+        if (idx < 0)
+        {
+            return;
+        }
+
         this.Edit(() =>
         {
             this.Project.Images.Remove(row.Item);
@@ -857,10 +867,21 @@ public partial class MainViewModel : ObservableObject, IDisposable
             }
 
             var (file, validation) = loadedResult;
+            if (!this.CanLoadClasses())
+            {
+                return;
+            }
+
             var choice = await this.ui.ConfirmClassImportAsync(
                 "Import classes",
                 "How would you like to apply the imported classes? Replace removes existing classes; Merge updates matching IDs and adds new ones.");
             if (choice == ClassImportChoice.Cancel)
+            {
+                this.StatusText = previousStatus;
+                return;
+            }
+
+            if (!this.CanLoadClasses())
             {
                 this.StatusText = previousStatus;
                 return;
@@ -1188,11 +1209,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand(CanExecute = nameof(CanDeleteSelectedAnnotation))]
     private async Task DeleteSelectedAnnotationAsync()
     {
+        if (!this.CanLeaveImage())
+        {
+            return;
+        }
+
         if (this.ui is null || this.SelectedRow is null || this.SelectedAnnotation is null)
         {
             return;
         }
 
+        var row = this.SelectedRow;
+        var annotation = this.SelectedAnnotation;
         var ok = await this.ui.ConfirmAsync(
             "Delete annotation",
             "Remove this annotation from the current image?");
@@ -1201,8 +1229,16 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var row = this.SelectedRow;
-        var annotation = this.SelectedAnnotation;
+        if (!this.CanLeaveImage())
+        {
+            return;
+        }
+
+        if (this.ImageRows.IndexOf(row) < 0 || !row.Item.Annotations.Contains(annotation))
+        {
+            return;
+        }
+
         this.Edit(() =>
         {
             row.Item.Annotations.Remove(annotation);
