@@ -321,7 +321,6 @@ public static class YoloExporter
         ArgumentNullException.ThrowIfNull(fs);
         var dict = new Dictionary<string, object?>
         {
-            ["path"] = ".",
             ["train"] = "images/train",
             ["val"] = "images/train",
             ["names"] = names,

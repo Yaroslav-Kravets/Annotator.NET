@@ -113,7 +113,9 @@ public class YoloFormatTests
         Assert.False(fs.Directory.Exists(fs.Path.Combine(exportRoot, "detect", "images", "val")));
         Assert.False(fs.Directory.Exists(fs.Path.Combine(exportRoot, "segment", "images", "val")));
         var yaml = fs.File.ReadAllText(fs.Path.Combine(exportRoot, "detect", "data.yaml"));
-        Assert.Contains("\"path\": \".\"", yaml, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"path\"", yaml, StringComparison.Ordinal);
+        Assert.Contains("\"train\": \"images/train\"", yaml, StringComparison.Ordinal);
+        Assert.Contains("\"val\": \"images/train\"", yaml, StringComparison.Ordinal);
         Assert.DoesNotContain(exportRoot, yaml, StringComparison.Ordinal);
     }
 
