@@ -1214,32 +1214,36 @@ public class AnnotationCanvas : Control
         var y0 = start.Y;
         var x1 = start.X + start.Width;
         var y1 = start.Y + start.Height;
+        var minW = Math.Min(MinBoxSize, start.Width);
+        var minH = Math.Min(MinBoxSize, start.Height);
+        var maxWFromX0 = Math.Max(minW, 1 - x0);
+        var maxHFromY0 = Math.Max(minH, 1 - y0);
 
         switch (corner)
         {
             case 0:
-                box.X = Math.Clamp(nx, 0, x1 - MinBoxSize);
-                box.Y = Math.Clamp(ny, 0, y1 - MinBoxSize);
+                box.X = Math.Clamp(nx, 0, Math.Max(0, x1 - minW));
+                box.Y = Math.Clamp(ny, 0, Math.Max(0, y1 - minH));
                 box.Width = x1 - box.X;
                 box.Height = y1 - box.Y;
                 break;
             case 1:
                 box.X = x0;
-                box.Y = Math.Clamp(ny, 0, y1 - MinBoxSize);
-                box.Width = Math.Clamp(nx - x0, MinBoxSize, 1 - x0);
+                box.Y = Math.Clamp(ny, 0, Math.Max(0, y1 - minH));
+                box.Width = Math.Clamp(nx - x0, minW, maxWFromX0);
                 box.Height = y1 - box.Y;
                 break;
             case 2:
                 box.X = x0;
                 box.Y = y0;
-                box.Width = Math.Clamp(nx - x0, MinBoxSize, 1 - x0);
-                box.Height = Math.Clamp(ny - y0, MinBoxSize, 1 - y0);
+                box.Width = Math.Clamp(nx - x0, minW, maxWFromX0);
+                box.Height = Math.Clamp(ny - y0, minH, maxHFromY0);
                 break;
             case 3:
-                box.X = Math.Clamp(nx, 0, x1 - MinBoxSize);
+                box.X = Math.Clamp(nx, 0, Math.Max(0, x1 - minW));
                 box.Y = y0;
                 box.Width = x1 - box.X;
-                box.Height = Math.Clamp(ny - y0, MinBoxSize, 1 - y0);
+                box.Height = Math.Clamp(ny - y0, minH, maxHFromY0);
                 break;
         }
     }
