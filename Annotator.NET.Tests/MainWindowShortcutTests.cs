@@ -8,8 +8,11 @@ namespace Annotator.NET.Tests;
 
 using System.IO.Abstractions.TestingHelpers;
 using Annotator.NET.FileSystem.TestSupport;
+using Annotator.NET.Models;
+using Annotator.NET.Services;
 using Annotator.NET.ViewModels;
 using Annotator.NET.Views;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
@@ -208,6 +211,157 @@ public class MainWindowShortcutTests
         Assert.True(scope.FileSystem.File.Exists(saveAsPath));
 
         window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Shortcuts_are_blocked_during_active_box_drag_and_work_after_release()
+    {
+        using var scope = new TestFileSystemScope();
+        var first = WriteFakePng(scope.FileSystem);
+        var second = WriteFakePng(scope.FileSystem);
+        var savePath = InMemoryFileSystem.PreparePath(scope.FileSystem, "drag-blocked.annotator.json");
+        var savePromptCalls = 0;
+
+        using var vm = new MainViewModel(scope.FileSystem);
+        var window = new MainWindow { DataContext = vm };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+
+        vm.AttachServices(
+            new StubFileDialogService
+            {
+                SaveProjectPath = () =>
+                {
+                    savePromptCalls++;
+                    return savePath;
+                },
+            },
+            new StubUserInteractionService { ConfirmResult = true });
+        vm.AddImages([first, second]);
+        await vm.WaitForImageLoadAsync();
+
+        var box = new NormalizedBox { X = 0.2, Y = 0.2, Width = 0.3, Height = 0.3 };
+        vm.CommitAnnotation(new Annotation { Kind = AnnotationKind.Box, Box = box });
+        vm.CurrentTool = EditorTool.Select;
+        Dispatcher.UIThread.RunJobs();
+
+        var canvas = window.FindControl<AnnotationCanvas>("Canvas");
+        Assert.NotNull(canvas);
+
+        var startPt = ToWindowPoint(canvas!, window, 0.35, 0.35);
+        var movePt = ToWindowPoint(canvas, window, 0.55, 0.55);
+
+        window.MouseDown(startPt, MouseButton.Left);
+        window.MouseMove(movePt);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.True(canvas.HasActiveDrag);
+        Assert.True(box.X > 0.35);
+
+        window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+        window.KeyPressQwerty(PhysicalKey.S, RawInputModifiers.Control);
+        window.KeyPressQwerty(PhysicalKey.S, RawInputModifiers.Control | RawInputModifiers.Shift);
+        window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
+        window.KeyPressQwerty(PhysicalKey.Delete, RawInputModifiers.None);
+        window.KeyPressQwerty(PhysicalKey.B, RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal(0, savePromptCalls);
+        Assert.Single(vm.SelectedRow!.Item.Annotations);
+        Assert.Equal(first, vm.SelectedRow.Item.AbsolutePath);
+        Assert.Equal(EditorTool.Select, vm.CurrentTool);
+        Assert.False(vm.History.CanRedo);
+
+        window.MouseUp(movePt, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.False(canvas.HasActiveDrag);
+        Assert.InRange(box.X, 0.39, 0.41);
+        Assert.True(vm.UndoCommand.CanExecute(null));
+        Assert.True(vm.SaveProjectCommand.CanExecute(null));
+
+        window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.InRange(vm.SelectedRow.Item.Annotations[0].Box!.X, 0.19, 0.21);
+        Assert.True(vm.RedoCommand.CanExecute(null));
+
+        vm.MarkProjectClean();
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Ctrl_S_mid_collapsed_polygon_drag_does_not_save_and_escape_restores_clean_state()
+    {
+        using var scope = new TestFileSystemScope();
+        var img = WriteFakePng(scope.FileSystem);
+        var savePath = InMemoryFileSystem.PreparePath(scope.FileSystem, "poly-drag.annotator.json");
+
+        using var vm = new MainViewModel(scope.FileSystem);
+        var window = new MainWindow { DataContext = vm };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+
+        vm.AttachServices(
+            new StubFileDialogService { SaveProjectPath = () => savePath },
+            new StubUserInteractionService());
+        vm.AddImages([img]);
+        await vm.WaitForImageLoadAsync();
+
+        var originalPoints = new List<double> { 0.2, 0.2, 0.6, 0.2, 0.4, 0.6 };
+        var polygon = new Annotation
+        {
+            Kind = AnnotationKind.Polygon,
+            PolygonPoints = new List<double>(originalPoints),
+        };
+        vm.CommitAnnotation(polygon);
+        await vm.SaveProjectCommand.ExecuteAsync(null);
+        Assert.False(vm.IsDirty);
+
+        vm.CurrentTool = EditorTool.Select;
+        vm.SelectAnnotation(polygon);
+        Dispatcher.UIThread.RunJobs();
+
+        var canvas = window.FindControl<AnnotationCanvas>("Canvas");
+        Assert.NotNull(canvas);
+
+        var vertexPt = ToWindowPoint(canvas!, window, 0.6, 0.2);
+        var collapsePt = ToWindowPoint(canvas, window, 0.2, 0.2);
+
+        window.MouseDown(vertexPt, MouseButton.Left);
+        window.MouseMove(collapsePt);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.True(canvas.HasActiveDrag);
+        Assert.True(YoloFormat.ComputePolygonArea(polygon.PolygonPoints) < YoloFormat.MinPolygonArea);
+
+        window.KeyPressQwerty(PhysicalKey.S, RawInputModifiers.Control);
+        window.KeyPressQwerty(PhysicalKey.S, RawInputModifiers.Control | RawInputModifiers.Shift);
+        Dispatcher.UIThread.RunJobs();
+
+        var (diskProject, _) = ProjectStore.Load(scope.FileSystem, savePath);
+        Assert.Equal(originalPoints, diskProject.Images[0].Annotations[0].PolygonPoints);
+        Assert.False(vm.IsDirty);
+
+        window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        Dispatcher.UIThread.RunJobs();
+        window.MouseUp(collapsePt, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.False(canvas.HasActiveDrag);
+        Assert.Equal(originalPoints, polygon.PolygonPoints);
+        Assert.False(vm.IsDirty);
+
+        window.Close();
+    }
+
+    private static Point ToWindowPoint(AnnotationCanvas canvas, Window window, double nx, double ny)
+    {
+        var side = Math.Min(canvas.Bounds.Width, canvas.Bounds.Height);
+        var imgX = (canvas.Bounds.Width - side) / 2;
+        var imgY = (canvas.Bounds.Height - side) / 2;
+        var pt = new Point(imgX + (nx * side), imgY + (ny * side));
+        return canvas.TranslatePoint(pt, window)!.Value;
     }
 
     private static string WriteFakePng(MockFileSystem fs)

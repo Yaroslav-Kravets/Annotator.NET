@@ -173,6 +173,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void HandleSelectedRowChanged()
     {
+        this.CancelAnnotationEdit();
         this.SelectedAnnotation = null;
         this.RefreshCurrentAnnotations();
         this.StartLoadCurrentImage();
@@ -405,6 +406,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void RestoreSnapshot(ProjectSnapshot snapshot)
     {
+        this.CancelAnnotationEdit();
         var path = this.SelectedRow?.Item.AbsolutePath;
         var annId = this.SelectedAnnotation?.Id;
         this.restoring = true;
@@ -691,10 +693,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand(CanExecute = nameof(CanSaveProject))]
-    private Task SaveProjectAsync() => this.SaveProjectCoreAsync(forcePrompt: false);
+    private Task SaveProjectAsync() =>
+        this.CanSaveProject() ? this.SaveProjectCoreAsync(forcePrompt: false) : Task.CompletedTask;
 
     [RelayCommand(CanExecute = nameof(CanLeaveImage))]
-    private Task SaveProjectAsAsync() => this.SaveProjectCoreAsync(forcePrompt: true);
+    private Task SaveProjectAsAsync() =>
+        this.CanLeaveImage() ? this.SaveProjectCoreAsync(forcePrompt: true) : Task.CompletedTask;
 
     public async Task<bool> ConfirmDiscardOrSaveAsync(string actionTitle)
     {
@@ -1295,6 +1299,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void ApplyProject(AnnotationProject loaded, bool markProjectDirty)
     {
+        this.CancelAnnotationEdit();
         this.history.IsSuppressed = true;
         try
         {
@@ -1311,6 +1316,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void CopyProject(AnnotationProject loaded)
     {
+        this.CancelAnnotationEdit();
         this.Project.Classes.Clear();
         this.Project.Classes.AddRange(loaded.Classes);
         this.Project.Images.Clear();

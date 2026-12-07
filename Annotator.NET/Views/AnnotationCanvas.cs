@@ -168,6 +168,13 @@ public class AnnotationCanvas : Control
 
     public bool HasOpenPolygon => this.polygonDraft.Count > 0;
 
+    public bool HasActiveDrag =>
+        this.dragStart is not null
+        || this.dragCurrent is not null
+        || this.moving is not null
+        || this.editTarget is not null
+        || this.geometryEditPending;
+
     internal bool IsMarchingAntsRunning => this.marchingAntsRunning;
 
     internal event EventHandler? VisualInvalidated;
@@ -303,7 +310,7 @@ public class AnnotationCanvas : Control
 
         if (props.IsRightButtonPressed)
         {
-            if (this.HasOpenPolygon)
+            if (this.HasOpenPolygon || this.HasActiveDrag)
             {
                 return;
             }
@@ -521,6 +528,10 @@ public class AnnotationCanvas : Control
         }
 
         this.polygonSuppressPressUntilRelease = false;
+        Annotation? createdAnnotation = null;
+        Annotation? editedAnnotation = null;
+        var editCancelled = false;
+
         if (this.Tool == EditorTool.Box && this.dragStart is not null && this.dragCurrent is not null)
         {
             var a = this.ToNormalized(this.dragStart.Value);
@@ -531,24 +542,36 @@ public class AnnotationCanvas : Control
             var h = Math.Abs(a.Y - b.Y);
             if (w > MinBoxSize && h > MinBoxSize)
             {
-                var ann = new Annotation
+                createdAnnotation = new Annotation
                 {
                     ClassId = this.ClassId,
                     Kind = AnnotationKind.Box,
                     Box = new NormalizedBox { X = x, Y = y, Width = w, Height = h },
                 };
-                this.PublishNewAnnotation(ann);
             }
         }
         else
         {
-            this.NotifyAnnotationGeometryEdited();
+            (editedAnnotation, editCancelled) = this.CompleteGeometryEdit();
         }
 
         this.ClearDragState();
         this.ReleaseDragPointer(e.Pointer);
         this.UpdateMarchingAnts();
         this.InvalidateVisual();
+
+        if (createdAnnotation is not null)
+        {
+            this.PublishNewAnnotation(createdAnnotation);
+        }
+        else if (editedAnnotation is not null)
+        {
+            this.AnnotationEdited?.Invoke(this, editedAnnotation);
+        }
+        else if (editCancelled)
+        {
+            this.AnnotationEditCancelled?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
@@ -579,7 +602,7 @@ public class AnnotationCanvas : Control
         if (e.Key == Key.Escape)
         {
             var hadDraft = this.polygonDraft.Count > 0 || this.polygonCursor is not null;
-            var hadDrag = this.HasActiveDrag();
+            var hadDrag = this.HasActiveDrag;
             this.polygonDraft.Clear();
             this.polygonCursor = null;
             this.CancelActiveDrag();
@@ -990,12 +1013,7 @@ public class AnnotationCanvas : Control
         this.AnnotationEditBeginning?.Invoke(this, EventArgs.Empty);
     }
 
-    private bool HasActiveDrag() =>
-        this.dragStart is not null
-        || this.dragCurrent is not null
-        || this.moving is not null
-        || this.editTarget is not null
-        || this.geometryEditPending;
+    public void CancelActiveDrag() => this.CancelActiveDrag(releaseCapture: true);
 
     private void CaptureDragPointer(IPointer pointer)
     {
@@ -1026,9 +1044,9 @@ public class AnnotationCanvas : Control
         this.editStartPolygon = null;
     }
 
-    private void CancelActiveDrag(bool releaseCapture = true)
+    private void CancelActiveDrag(bool releaseCapture)
     {
-        var wasActive = this.HasActiveDrag();
+        var wasActive = this.HasActiveDrag;
         if (this.moving is not null)
         {
             if (this.moving.Kind == AnnotationKind.Box && this.moving.Box is not null && this.moveStartBox is not null)
@@ -1053,12 +1071,9 @@ public class AnnotationCanvas : Control
             }
         }
 
+        var hadPendingEdit = this.geometryEditPending;
+        this.geometryEditPending = false;
         this.ClearDragState();
-        if (this.geometryEditPending)
-        {
-            this.geometryEditPending = false;
-            this.AnnotationEditCancelled?.Invoke(this, EventArgs.Empty);
-        }
 
         if (releaseCapture)
         {
@@ -1073,6 +1088,11 @@ public class AnnotationCanvas : Control
         {
             this.UpdateMarchingAnts();
             this.InvalidateVisual();
+        }
+
+        if (hadPendingEdit)
+        {
+            this.AnnotationEditCancelled?.Invoke(this, EventArgs.Empty);
         }
     }
 
@@ -1090,11 +1110,11 @@ public class AnnotationCanvas : Control
         target.AddRange(source);
     }
 
-    private void NotifyAnnotationGeometryEdited()
+    private (Annotation? Edited, bool Cancelled) CompleteGeometryEdit()
     {
         if (!this.geometryEditPending)
         {
-            return;
+            return (null, false);
         }
 
         if (this.Tool == EditorTool.Select && this.GeometryChanged())
@@ -1103,22 +1123,16 @@ public class AnnotationCanvas : Control
             {
                 this.RestoreActivePolygonEdit();
                 this.geometryEditPending = false;
-                this.AnnotationEditCancelled?.Invoke(this, EventArgs.Empty);
-                return;
+                return (null, true);
             }
 
             this.geometryEditPending = false;
             var edited = this.moving ?? this.editTarget;
-            if (edited is not null)
-            {
-                this.AnnotationEdited?.Invoke(this, edited);
-            }
-
-            return;
+            return edited is not null ? (edited, false) : (null, true);
         }
 
         this.geometryEditPending = false;
-        this.AnnotationEditCancelled?.Invoke(this, EventArgs.Empty);
+        return (null, true);
     }
 
     private bool ActivePolygonEditHasInsufficientArea()

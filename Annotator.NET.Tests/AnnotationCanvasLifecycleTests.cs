@@ -624,6 +624,62 @@ public class AnnotationCanvasLifecycleTests
         window.Close();
     }
 
+    [AvaloniaFact]
+    public void Right_click_is_blocked_during_active_drag()
+    {
+        using var bitmap = DecodeTinyBitmap();
+        var box = new NormalizedBox { X = 0.2, Y = 0.2, Width = 0.3, Height = 0.3 };
+        var ann1 = new Annotation { Kind = AnnotationKind.Box, Box = box };
+        var ann2 = new Annotation
+        {
+            Kind = AnnotationKind.Box,
+            Box = new NormalizedBox { X = 0.6, Y = 0.6, Width = 0.3, Height = 0.3 },
+        };
+        var canvas = new AnnotationCanvas
+        {
+            Width = 200,
+            Height = 200,
+            Image = bitmap,
+            Tool = EditorTool.Select,
+            Annotations = new ObservableCollection<Annotation> { ann1, ann2 },
+            LabelClasses = new ObservableCollection<LabelClass>
+            {
+                new() { Id = 0, Name = "cat", ColorArgb = "#FF4FC3F7" },
+            },
+        };
+        var selections = 0;
+        canvas.SelectionChanged += (_, _) => selections++;
+
+        var window = new Window { Width = 200, Height = 200, Content = canvas };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+
+        window.MouseDown(new Point(70, 70), MouseButton.Left);
+        window.MouseMove(new Point(90, 90));
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.True(canvas.HasActiveDrag);
+        Assert.Same(ann1, canvas.SelectedAnnotation);
+        selections = 0;
+
+        window.MouseDown(new Point(150, 150), MouseButton.Right, RawInputModifiers.LeftMouseButton);
+        window.MouseUp(new Point(150, 150), MouseButton.Right, RawInputModifiers.LeftMouseButton);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal(0, selections);
+        Assert.Same(ann1, canvas.SelectedAnnotation);
+        Assert.True(canvas.HasActiveDrag);
+
+        window.MouseUp(new Point(90, 90), MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.False(canvas.HasActiveDrag);
+        Assert.Equal(0.6, box.X, 6);
+        Assert.Equal(0.6, box.Y, 6);
+
+        window.Close();
+    }
+
     private static Bitmap DecodeTinyBitmap()
     {
         using var ms = new MemoryStream(TinyPng);

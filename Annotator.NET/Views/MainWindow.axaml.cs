@@ -68,7 +68,7 @@ public partial class MainWindow : Window
                 this.removeImageMenuItem.Command = vm.RemoveSelectedImageCommand;
             }
 
-            vm.AllowImageSwitch = () => !this.Canvas.HasOpenPolygon;
+            vm.AllowImageSwitch = () => !this.Canvas.HasOpenPolygon && !this.Canvas.HasActiveDrag;
             this.Canvas.OpenPolygonChanged += (_, _) => vm.RefreshImageSwitchLock();
             vm.AttachServices(new FileDialogService(this), new UserInteractionService(this));
             vm.ShowManualRequested += (_, _) =>
@@ -132,6 +132,11 @@ public partial class MainWindow : Window
             }
 
             return;
+        }
+
+        if (this.Canvas.HasActiveDrag)
+        {
+            this.Canvas.CancelActiveDrag();
         }
 
         if (!vm.IsDirty)

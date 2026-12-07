@@ -867,6 +867,75 @@ public class UndoHistoryTests
         Assert.False(vm.IsDirty);
     }
 
+    [AvaloniaFact]
+    public async Task Pending_annotation_edit_is_cleared_by_undo_load_and_image_switch()
+    {
+        using var scope = new TestFileSystemScope();
+        var first = WriteFakePng(scope.FileSystem);
+        var second = WriteFakePng(scope.FileSystem);
+        var savedPath = InMemoryFileSystem.PreparePath(scope.FileSystem, "projects", $"saved-{Guid.NewGuid():N}.annotator.json");
+        var savedProject = CreateMultiImageProject(1);
+        savedProject.Images[0].AbsolutePath = first;
+        ProjectStore.Save(scope.FileSystem, savedProject, savedPath);
+
+        using var vm = new MainViewModel(scope.FileSystem);
+        vm.AttachServices(
+            new StubFileDialogService { LoadProjectPath = savedPath },
+            new StubUserInteractionService());
+        vm.AddImages(new[] { first, second });
+        await vm.WaitForImageLoadAsync();
+
+        vm.CommitAnnotation(new Annotation
+        {
+            Kind = AnnotationKind.Box,
+            Box = new NormalizedBox { X = 0.1, Y = 0.1, Width = 0.2, Height = 0.2 },
+        });
+        vm.CommitAnnotation(new Annotation
+        {
+            Kind = AnnotationKind.Box,
+            Box = new NormalizedBox { X = 0.4, Y = 0.4, Width = 0.2, Height = 0.2 },
+        });
+
+        // 1. Undo mid-edit clears pendingImageEdit so a stale CommitAnnotationEdit does not wipe Redo.
+        vm.BeginAnnotationEdit();
+        vm.SelectedRow!.Item.Annotations[0].Box!.X = 0.7;
+        vm.UndoCommand.Execute(null);
+        Assert.Single(vm.SelectedRow.Item.Annotations);
+        Assert.True(vm.RedoCommand.CanExecute(null));
+        var stepsAfterUndo = vm.History.StepCount;
+
+        vm.CommitAnnotationEdit();
+        Assert.Single(vm.SelectedRow.Item.Annotations);
+        Assert.True(vm.RedoCommand.CanExecute(null));
+        Assert.Equal(stepsAfterUndo, vm.History.StepCount);
+
+        // 2. Switching SelectedRow mid-edit clears pendingImageEdit without committing or wiping Redo.
+        vm.BeginAnnotationEdit();
+        vm.SelectedRow.Item.Annotations[0].Box!.X = 0.6;
+        vm.SelectedRow = vm.ImageRows[1];
+        await vm.WaitForImageLoadAsync();
+        var stepsAfterSwitch = vm.History.StepCount;
+
+        vm.CommitAnnotationEdit();
+        Assert.Equal(stepsAfterSwitch, vm.History.StepCount);
+        Assert.True(vm.RedoCommand.CanExecute(null));
+        Assert.InRange(vm.History.CurrentSnapshot.Images[0].ToMutable().Annotations[0].Box!.X, 0.09, 0.11);
+
+        // 3. Loading a project mid-edit clears pendingImageEdit and keeps the loaded project clean.
+        vm.SelectedRow = vm.ImageRows[0];
+        await vm.WaitForImageLoadAsync();
+        vm.BeginAnnotationEdit();
+        vm.SelectedRow.Item.Annotations[0].Box!.X = 0.55;
+        vm.MarkProjectClean();
+        await vm.LoadProjectCommand.ExecuteAsync(null);
+        await vm.WaitForImageLoadAsync();
+        Assert.False(vm.IsDirty);
+
+        vm.CommitAnnotationEdit();
+        Assert.False(vm.IsDirty);
+        Assert.InRange(vm.SelectedRow!.Item.Annotations[0].Box!.X, 0.09, 0.11);
+    }
+
     [Fact]
     public void Large_project_single_image_edit_and_undo_shares_snapshots()
     {

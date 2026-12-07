@@ -7,9 +7,15 @@
 namespace Annotator.NET.Tests;
 
 using Annotator.NET.FileSystem.TestSupport;
+using Annotator.NET.Models;
+using Annotator.NET.Services;
 using Annotator.NET.ViewModels;
 using Annotator.NET.Views;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Xunit;
 
@@ -186,5 +192,64 @@ public class MainWindowClosingTests
         Assert.True(window.IsVisible);
         Assert.Equal("YOLO export failed", vm.StatusText);
         Assert.Equal(1, ui.ShowValidationCallCount);
+    }
+
+    [AvaloniaFact]
+    public async Task Closing_mid_drag_cancels_drag_before_saving_unsaved_changes()
+    {
+        using var scope = new TestFileSystemScope();
+        var fs = scope.FileSystem;
+        var img = InMemoryFileSystem.PreparePath(fs, "imgs", "a.png");
+        fs.File.WriteAllBytes(img, TinyPng);
+        var savePath = InMemoryFileSystem.PreparePath(fs, "close-mid-drag.annotator.json");
+
+        using var vm = new MainViewModel(fs);
+        var window = new MainWindow { DataContext = vm };
+        var closedTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        window.Closed += (_, _) => closedTcs.TrySetResult();
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+
+        vm.AttachServices(
+            new StubFileDialogService { SaveProjectPath = () => savePath },
+            new StubUserInteractionService { UnsavedChangesResult = UnsavedChangesChoice.Save });
+        vm.AddImages([img]);
+        await vm.WaitForImageLoadAsync();
+
+        var originalPoints = new List<double> { 0.2, 0.2, 0.6, 0.2, 0.4, 0.6 };
+        var polygon = new Annotation
+        {
+            Kind = AnnotationKind.Polygon,
+            PolygonPoints = new List<double>(originalPoints),
+        };
+        vm.CommitAnnotation(polygon);
+        vm.CurrentTool = EditorTool.Select;
+        vm.SelectAnnotation(polygon);
+        Dispatcher.UIThread.RunJobs();
+
+        var canvas = window.FindControl<AnnotationCanvas>("Canvas");
+        Assert.NotNull(canvas);
+        var side = Math.Min(canvas!.Bounds.Width, canvas.Bounds.Height);
+        var imgX = (canvas.Bounds.Width - side) / 2;
+        var imgY = (canvas.Bounds.Height - side) / 2;
+        var vertexPt = canvas.TranslatePoint(new Point(imgX + (0.6 * side), imgY + (0.2 * side)), window)!.Value;
+        var collapsePt = canvas.TranslatePoint(new Point(imgX + (0.2 * side), imgY + (0.2 * side)), window)!.Value;
+
+        window.MouseDown(vertexPt, MouseButton.Left);
+        window.MouseMove(collapsePt);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.True(canvas.HasActiveDrag);
+        Assert.True(YoloFormat.ComputePolygonArea(polygon.PolygonPoints) < YoloFormat.MinPolygonArea);
+
+        window.Close();
+        await closedTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.False(canvas.HasActiveDrag);
+        Assert.Equal(originalPoints, polygon.PolygonPoints);
+
+        var (savedProject, _) = ProjectStore.Load(fs, savePath);
+        Assert.Equal(originalPoints, savedProject.Images[0].Annotations[0].PolygonPoints);
     }
 }
