@@ -23,6 +23,13 @@ public static class YoloExporter
         ArgumentNullException.ThrowIfNull(project);
 
         cancellationToken.ThrowIfCancellationRequested();
+        if (project.Images is null)
+        {
+            var validation = new ValidationResult();
+            validation.AddError("Missing images array.");
+            throw new ProjectValidationException(validation);
+        }
+
         var fs = fileSystem;
         var missing = new List<ImageItem>();
         for (var i = 0; i < project.Images.Count; i++)
@@ -34,6 +41,13 @@ public static class YoloExporter
                 $"Checking images ({i + 1} / {project.Images.Count})..."));
 
             var image = project.Images[i];
+            if (image is null)
+            {
+                var validation = new ValidationResult();
+                validation.AddError($"image[{i}] is null.");
+                throw new ProjectValidationException(validation);
+            }
+
             if (IsMissingImage(fs, image))
             {
                 missing.Add(image);
@@ -75,7 +89,7 @@ public static class YoloExporter
             createdSegment = true;
             ExportDataset(fs, entries, classMap, segmentRoot, detect: false, totalSteps, ref completed, progress, cancellationToken);
         }
-        catch (OperationCanceledException)
+        catch
         {
             if (createdDetect)
             {
@@ -109,12 +123,19 @@ public static class YoloExporter
 
     private static List<ExportEntry> BuildExportPlan(
         IFileSystem fs,
-        IReadOnlyList<ImageItem> images,
+        IReadOnlyList<ImageItem>? images,
         string detectRoot,
         string segmentRoot,
         bool skipMissingImages,
         CancellationToken cancellationToken)
     {
+        if (images is null)
+        {
+            var validation = new ValidationResult();
+            validation.AddError("Missing images array.");
+            throw new ProjectValidationException(validation);
+        }
+
         var entries = new List<ExportEntry>();
         var missing = new List<ImageItem>();
         var usedStems = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -122,9 +143,17 @@ public static class YoloExporter
         var segmentImagesDir = fs.Path.GetFullPath(fs.Path.Combine(segmentRoot, "images", "train"));
         var pathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
-        foreach (var image in images)
+        for (var i = 0; i < images.Count; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            var image = images[i];
+            if (image is null)
+            {
+                var validation = new ValidationResult();
+                validation.AddError($"image[{i}] is null.");
+                throw new ProjectValidationException(validation);
+            }
+
             if (IsMissingImage(fs, image))
             {
                 if (!skipMissingImages)
@@ -186,36 +215,104 @@ public static class YoloExporter
     }
 
     private static ClassExportMap BuildClassExportMap(
-        IReadOnlyList<LabelClass> classes,
+        IReadOnlyList<LabelClass>? classes,
         IReadOnlyList<ExportEntry> entries)
     {
-        var ordered = classes.OrderBy(c => c.Id).ToList();
+        var validation = new ValidationResult();
+        if (classes is null || classes.Count == 0)
+        {
+            validation.AddError("Project must contain at least one class.");
+            throw new ProjectValidationException(validation);
+        }
+
+        var validClasses = new List<LabelClass>(classes.Count);
+        var seenIds = new HashSet<int>();
+        for (var i = 0; i < classes.Count; i++)
+        {
+            var cls = classes[i];
+            if (cls is null)
+            {
+                validation.AddError($"classes[{i}] is null.");
+                continue;
+            }
+
+            if (cls.Id < 0)
+            {
+                validation.AddError($"Class id {cls.Id} must be non-negative.");
+            }
+
+            if (string.IsNullOrWhiteSpace(cls.Name))
+            {
+                validation.AddError($"Class id {cls.Id} has an empty name.");
+            }
+
+            if (!seenIds.Add(cls.Id))
+            {
+                validation.AddError($"Duplicate class id {cls.Id}.");
+            }
+
+            validClasses.Add(cls);
+        }
+
+        foreach (var entry in entries)
+        {
+            var imageLabel = string.IsNullOrWhiteSpace(entry.Image.FileName)
+                ? entry.Image.AbsolutePath
+                : entry.Image.FileName;
+            if (entry.Image.Annotations is null)
+            {
+                validation.AddError($"{imageLabel}: missing annotations array.");
+                continue;
+            }
+
+            for (var a = 0; a < entry.Image.Annotations.Count; a++)
+            {
+                var ann = entry.Image.Annotations[a];
+                if (ann is null)
+                {
+                    validation.AddError($"{imageLabel}, annotation {a}: entry is null.");
+                    continue;
+                }
+
+                if (!seenIds.Contains(ann.ClassId))
+                {
+                    validation.AddError($"{imageLabel}: annotation references unknown class id {ann.ClassId}.");
+                }
+
+                if (ann.Kind == AnnotationKind.Box)
+                {
+                    if (ann.Box is null)
+                    {
+                        validation.AddError($"{imageLabel}, annotation {a}: box is missing.");
+                    }
+                }
+                else if (ann.Kind == AnnotationKind.Polygon)
+                {
+                    if (ann.PolygonPoints is null)
+                    {
+                        validation.AddError($"{imageLabel}, annotation {a}: missing polygonPoints array.");
+                    }
+                }
+                else
+                {
+                    validation.AddError($"{imageLabel}, annotation {a}: unknown kind.");
+                }
+            }
+        }
+
+        if (!validation.IsValid)
+        {
+            throw new ProjectValidationException(validation);
+        }
+
+        var ordered = validClasses.OrderBy(c => c.Id).ToList();
         var idMap = new Dictionary<int, int>(ordered.Count);
         var names = new Dictionary<int, string>(ordered.Count);
         for (var i = 0; i < ordered.Count; i++)
         {
             var cls = ordered[i];
-            if (!idMap.TryAdd(cls.Id, i))
-            {
-                var vr = new ValidationResult();
-                vr.AddError($"Duplicate class id {cls.Id}.");
-                throw new ProjectValidationException(vr);
-            }
-
+            idMap[cls.Id] = i;
             names[i] = cls.Name;
-        }
-
-        foreach (var entry in entries)
-        {
-            foreach (var ann in entry.Image.Annotations)
-            {
-                if (!idMap.ContainsKey(ann.ClassId))
-                {
-                    var vr = new ValidationResult();
-                    vr.AddError($"{entry.Image.FileName}: annotation references unknown class id {ann.ClassId}.");
-                    throw new ProjectValidationException(vr);
-                }
-            }
         }
 
         return new ClassExportMap(idMap, names);
@@ -281,34 +378,53 @@ public static class YoloExporter
         bool detect)
     {
         var lines = new List<string>();
+        if (image.Annotations is null)
+        {
+            return lines;
+        }
+
         foreach (var ann in image.Annotations)
         {
+            if (ann is null)
+            {
+                continue;
+            }
+
             var exportClassId = classIdToExportIndex[ann.ClassId];
             if (detect)
             {
-                if (ann.Kind == AnnotationKind.Box && ann.Box is not null)
+                if (ann.Kind == AnnotationKind.Box)
                 {
-                    lines.Add(YoloFormat.FormatDetectLine(exportClassId, ann.Box));
+                    if (YoloFormat.TryFormatDetectLine(exportClassId, ann.Box, out var line))
+                    {
+                        lines.Add(line);
+                    }
                 }
-                else if (ann.Kind == AnnotationKind.Polygon && ann.PolygonPoints.Count >= 6)
+                else if (ann.Kind == AnnotationKind.Polygon && YoloFormat.IsValidPolygon(ann.PolygonPoints))
                 {
                     var box = YoloFormat.PolygonToBoundingBox(ann.PolygonPoints);
-                    if (box.Width > 0 && box.Height > 0)
+                    if (YoloFormat.TryFormatDetectLine(exportClassId, box, out var line))
                     {
-                        lines.Add(YoloFormat.FormatDetectLine(exportClassId, box));
+                        lines.Add(line);
                     }
                 }
             }
             else
             {
-                if (ann.Kind == AnnotationKind.Polygon && ann.PolygonPoints.Count >= 6)
+                if (ann.Kind == AnnotationKind.Polygon)
                 {
-                    lines.Add(YoloFormat.FormatSegmentLine(exportClassId, ann.PolygonPoints));
+                    if (YoloFormat.TryFormatSegmentLine(exportClassId, ann.PolygonPoints, out var line))
+                    {
+                        lines.Add(line);
+                    }
                 }
-                else if (ann.Kind == AnnotationKind.Box && ann.Box is not null)
+                else if (ann.Kind == AnnotationKind.Box && YoloFormat.TryNormalizeBox(ann.Box, out var normalizedBox))
                 {
-                    var points = YoloFormat.BoxToPolygon(ann.Box);
-                    lines.Add(YoloFormat.FormatSegmentLine(exportClassId, points));
+                    var points = YoloFormat.BoxToPolygon(normalizedBox);
+                    if (YoloFormat.TryFormatSegmentLine(exportClassId, points, out var line))
+                    {
+                        lines.Add(line);
+                    }
                 }
             }
         }

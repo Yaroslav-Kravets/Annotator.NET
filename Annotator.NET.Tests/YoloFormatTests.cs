@@ -47,7 +47,7 @@ public class YoloFormatTests
     }
 
     [Fact]
-    public void Export_omits_detect_line_for_polygon_with_zero_width_or_height_bbox_but_keeps_segment_line()
+    public void Export_omits_zero_area_polygon_from_detect_and_segment_labels()
     {
         using var scope = new TestFileSystemScope();
         var fs = scope.FileSystem;
@@ -83,7 +83,15 @@ public class YoloFormatTests
         Assert.True(fs.File.Exists(detectLabel));
         Assert.Equal(string.Empty, fs.File.ReadAllText(detectLabel).Trim());
         Assert.True(fs.File.Exists(segmentLabel));
-        Assert.Contains("0.2", fs.File.ReadAllText(segmentLabel), StringComparison.Ordinal);
+        Assert.Equal(string.Empty, fs.File.ReadAllText(segmentLabel).Trim());
+
+        var (reimportedDetect, detectValidation) = YoloImporter.ImportFromDataYaml(fs, fs.Path.Combine(exportRoot, "detect", "data.yaml"));
+        Assert.Empty(detectValidation.Warnings);
+        Assert.Empty(reimportedDetect.Images[0].Annotations);
+
+        var (reimportedSegment, segmentValidation) = YoloImporter.ImportFromDataYaml(fs, fs.Path.Combine(exportRoot, "segment", "data.yaml"));
+        Assert.Empty(segmentValidation.Warnings);
+        Assert.Empty(reimportedSegment.Images[0].Annotations);
     }
 
     [Fact]
@@ -525,5 +533,460 @@ public class YoloFormatTests
         var ex = Assert.Throws<ProjectValidationException>(() => YoloExporter.Export(fs, project, exportRoot));
         Assert.Contains("99", ex.Message, StringComparison.Ordinal);
         Assert.True(fs.File.Exists(existingFile));
+    }
+
+    [Fact]
+    public void Export_omits_odd_length_polygon_from_detect_and_segment()
+    {
+        using var scope = new TestFileSystemScope();
+        var fs = scope.FileSystem;
+        var imagePath = InMemoryFileSystem.PreparePath(fs, "imgs", "odd.png");
+        fs.File.WriteAllBytes(imagePath, TinyPng);
+        var exportRoot = InMemoryFileSystem.PreparePath(fs, "out");
+
+        var project = new AnnotationProject
+        {
+            Classes = { new LabelClass { Id = 0, Name = "cat" } },
+            Images =
+            {
+                new ImageItem
+                {
+                    AbsolutePath = imagePath,
+                    Annotations =
+                    {
+                        new Annotation
+                        {
+                            ClassId = 0,
+                            Kind = AnnotationKind.Polygon,
+                            PolygonPoints = [0.1, 0.1, 0.5, 0.1, 0.3, 0.6, 0.2],
+                        },
+                        new Annotation
+                        {
+                            ClassId = 0,
+                            Kind = AnnotationKind.Box,
+                            Box = new NormalizedBox { X = 0.2, Y = 0.2, Width = 0.4, Height = 0.4 },
+                        },
+                    },
+                },
+            },
+        };
+
+        YoloExporter.Export(fs, project, exportRoot);
+
+        var detectLines = fs.File.ReadAllLines(fs.Path.Combine(exportRoot, "detect", "labels", "train", "odd.txt"));
+        var segmentLines = fs.File.ReadAllLines(fs.Path.Combine(exportRoot, "segment", "labels", "train", "odd.txt"));
+        Assert.Single(detectLines);
+        Assert.Single(segmentLines);
+
+        var (reimportedDetect, detectValidation) = YoloImporter.ImportFromDataYaml(fs, fs.Path.Combine(exportRoot, "detect", "data.yaml"));
+        Assert.Empty(detectValidation.Warnings);
+        Assert.Single(reimportedDetect.Images[0].Annotations);
+
+        var (reimportedSegment, segmentValidation) = YoloImporter.ImportFromDataYaml(fs, fs.Path.Combine(exportRoot, "segment", "data.yaml"));
+        Assert.Empty(segmentValidation.Warnings);
+        Assert.Single(reimportedSegment.Images[0].Annotations);
+    }
+
+    [Fact]
+    public void Export_omits_polygon_with_non_finite_out_of_bounds_or_zero_area_coordinates()
+    {
+        using var scope = new TestFileSystemScope();
+        var fs = scope.FileSystem;
+        var imagePath = InMemoryFileSystem.PreparePath(fs, "imgs", "bad-poly.png");
+        fs.File.WriteAllBytes(imagePath, TinyPng);
+        var exportRoot = InMemoryFileSystem.PreparePath(fs, "out");
+
+        var project = new AnnotationProject
+        {
+            Classes = { new LabelClass { Id = 0, Name = "cat" } },
+            Images =
+            {
+                new ImageItem
+                {
+                    AbsolutePath = imagePath,
+                    Annotations =
+                    {
+                        new Annotation
+                        {
+                            ClassId = 0,
+                            Kind = AnnotationKind.Polygon,
+                            PolygonPoints = [0.1, 0.1, double.NaN, 0.1, 0.3, 0.6],
+                        },
+                        new Annotation
+                        {
+                            ClassId = 0,
+                            Kind = AnnotationKind.Polygon,
+                            PolygonPoints = [0.1, 0.1, double.PositiveInfinity, 0.1, 0.3, 0.6],
+                        },
+                        new Annotation
+                        {
+                            ClassId = 0,
+                            Kind = AnnotationKind.Polygon,
+                            PolygonPoints = [-0.1, 0.1, 0.5, 0.1, 0.3, 0.6],
+                        },
+                        new Annotation
+                        {
+                            ClassId = 0,
+                            Kind = AnnotationKind.Polygon,
+                            PolygonPoints = [0.1, 0.1, 1.1, 0.1, 0.3, 0.6],
+                        },
+                        new Annotation
+                        {
+                            ClassId = 0,
+                            Kind = AnnotationKind.Polygon,
+                            PolygonPoints = [0.0, 0.0, 0.5, 0.5, 1.0, 1.0],
+                        },
+                    },
+                },
+            },
+        };
+
+        YoloExporter.Export(fs, project, exportRoot);
+
+        Assert.Equal(string.Empty, fs.File.ReadAllText(fs.Path.Combine(exportRoot, "detect", "labels", "train", "bad-poly.txt")).Trim());
+        Assert.Equal(string.Empty, fs.File.ReadAllText(fs.Path.Combine(exportRoot, "segment", "labels", "train", "bad-poly.txt")).Trim());
+
+        var (_, detectValidation) = YoloImporter.ImportFromDataYaml(fs, fs.Path.Combine(exportRoot, "detect", "data.yaml"));
+        Assert.Empty(detectValidation.Warnings);
+        var (_, segmentValidation) = YoloImporter.ImportFromDataYaml(fs, fs.Path.Combine(exportRoot, "segment", "data.yaml"));
+        Assert.Empty(segmentValidation.Warnings);
+    }
+
+    [Fact]
+    public void Export_omits_invalid_boxes_and_keeps_valid_edge_touching_box()
+    {
+        using var scope = new TestFileSystemScope();
+        var fs = scope.FileSystem;
+        var imagePath = InMemoryFileSystem.PreparePath(fs, "imgs", "boxes.png");
+        fs.File.WriteAllBytes(imagePath, TinyPng);
+        var exportRoot = InMemoryFileSystem.PreparePath(fs, "out");
+
+        var project = new AnnotationProject
+        {
+            Classes = { new LabelClass { Id = 0, Name = "cat" } },
+            Images =
+            {
+                new ImageItem
+                {
+                    AbsolutePath = imagePath,
+                    Annotations =
+                    {
+                        new Annotation { ClassId = 0, Kind = AnnotationKind.Box, Box = new NormalizedBox { X = double.NaN, Y = 0.1, Width = 0.2, Height = 0.2 } },
+                        new Annotation { ClassId = 0, Kind = AnnotationKind.Box, Box = new NormalizedBox { X = 0.1, Y = 0.1, Width = double.PositiveInfinity, Height = 0.2 } },
+                        new Annotation { ClassId = 0, Kind = AnnotationKind.Box, Box = new NormalizedBox { X = -0.1, Y = 0.1, Width = 0.2, Height = 0.2 } },
+                        new Annotation { ClassId = 0, Kind = AnnotationKind.Box, Box = new NormalizedBox { X = 0.1, Y = -0.01, Width = 0.2, Height = 0.2 } },
+                        new Annotation { ClassId = 0, Kind = AnnotationKind.Box, Box = new NormalizedBox { X = 0.1, Y = 0.1, Width = 0.0, Height = 0.2 } },
+                        new Annotation { ClassId = 0, Kind = AnnotationKind.Box, Box = new NormalizedBox { X = 0.1, Y = 0.1, Width = 0.2, Height = -0.1 } },
+                        new Annotation { ClassId = 0, Kind = AnnotationKind.Box, Box = new NormalizedBox { X = 0.8, Y = 0.1, Width = 0.3, Height = 0.2 } },
+                        new Annotation { ClassId = 0, Kind = AnnotationKind.Box, Box = new NormalizedBox { X = 0.1, Y = 0.8, Width = 0.2, Height = 0.3 } },
+                        new Annotation { ClassId = 0, Kind = AnnotationKind.Box, Box = new NormalizedBox { X = 1.0, Y = 0.2, Width = 1e-12, Height = 0.2 } },
+                        new Annotation { ClassId = 0, Kind = AnnotationKind.Box, Box = new NormalizedBox { X = 0.25, Y = 0.5, Width = 0.75 + 1e-15, Height = 0.5 } },
+                    },
+                },
+            },
+        };
+
+        YoloExporter.Export(fs, project, exportRoot);
+
+        var detectLines = fs.File.ReadAllLines(fs.Path.Combine(exportRoot, "detect", "labels", "train", "boxes.txt"));
+        var segmentLines = fs.File.ReadAllLines(fs.Path.Combine(exportRoot, "segment", "labels", "train", "boxes.txt"));
+        Assert.Single(detectLines);
+        Assert.Single(segmentLines);
+
+        var (reimportedDetect, detectValidation) = YoloImporter.ImportFromDataYaml(fs, fs.Path.Combine(exportRoot, "detect", "data.yaml"));
+        Assert.Empty(detectValidation.Warnings);
+        var detectAnn = Assert.Single(reimportedDetect.Images[0].Annotations);
+        Assert.Equal(0.25, detectAnn.Box!.X, 4);
+        Assert.Equal(0.75, detectAnn.Box.Width, 4);
+
+        var (reimportedSegment, segmentValidation) = YoloImporter.ImportFromDataYaml(fs, fs.Path.Combine(exportRoot, "segment", "data.yaml"));
+        Assert.Empty(segmentValidation.Warnings);
+        Assert.Single(reimportedSegment.Images[0].Annotations);
+    }
+
+    [Fact]
+    public void Export_omits_narrow_polygon_that_collapses_under_six_decimal_rounding()
+    {
+        using var scope = new TestFileSystemScope();
+        var fs = scope.FileSystem;
+        var imagePath = InMemoryFileSystem.PreparePath(fs, "imgs", "narrow-poly.png");
+        fs.File.WriteAllBytes(imagePath, TinyPng);
+        var exportRoot = InMemoryFileSystem.PreparePath(fs, "out");
+
+        var narrowTriangle = new List<double> { 0.5, 0.0, 0.5000004, 0.0, 0.5, 1.0 };
+        Assert.True(YoloFormat.ComputePolygonArea(narrowTriangle) >= YoloFormat.MinPolygonArea);
+
+        var project = new AnnotationProject
+        {
+            Classes = { new LabelClass { Id = 0, Name = "cat" } },
+            Images =
+            {
+                new ImageItem
+                {
+                    AbsolutePath = imagePath,
+                    Annotations =
+                    {
+                        new Annotation
+                        {
+                            ClassId = 0,
+                            Kind = AnnotationKind.Polygon,
+                            PolygonPoints = narrowTriangle,
+                        },
+                    },
+                },
+            },
+        };
+
+        YoloExporter.Export(fs, project, exportRoot);
+
+        Assert.Equal(string.Empty, fs.File.ReadAllText(fs.Path.Combine(exportRoot, "detect", "labels", "train", "narrow-poly.txt")).Trim());
+        Assert.Equal(string.Empty, fs.File.ReadAllText(fs.Path.Combine(exportRoot, "segment", "labels", "train", "narrow-poly.txt")).Trim());
+
+        var (reimportedDetect, detectValidation) = YoloImporter.ImportFromDataYaml(fs, fs.Path.Combine(exportRoot, "detect", "data.yaml"));
+        Assert.Empty(detectValidation.Warnings);
+        Assert.Empty(reimportedDetect.Images[0].Annotations);
+
+        var (reimportedSegment, segmentValidation) = YoloImporter.ImportFromDataYaml(fs, fs.Path.Combine(exportRoot, "segment", "data.yaml"));
+        Assert.Empty(segmentValidation.Warnings);
+        Assert.Empty(reimportedSegment.Images[0].Annotations);
+    }
+
+    [Fact]
+    public void Export_omits_narrow_box_that_collapses_under_six_decimal_rounding()
+    {
+        using var scope = new TestFileSystemScope();
+        var fs = scope.FileSystem;
+        var imagePath = InMemoryFileSystem.PreparePath(fs, "imgs", "narrow-box.png");
+        fs.File.WriteAllBytes(imagePath, TinyPng);
+        var exportRoot = InMemoryFileSystem.PreparePath(fs, "out");
+
+        var project = new AnnotationProject
+        {
+            Classes = { new LabelClass { Id = 0, Name = "cat" } },
+            Images =
+            {
+                new ImageItem
+                {
+                    AbsolutePath = imagePath,
+                    Annotations =
+                    {
+                        new Annotation
+                        {
+                            ClassId = 0,
+                            Kind = AnnotationKind.Box,
+                            Box = new NormalizedBox { X = 0.5, Y = 0.0, Width = 4e-7, Height = 1.0 },
+                        },
+                        new Annotation
+                        {
+                            ClassId = 0,
+                            Kind = AnnotationKind.Box,
+                            Box = new NormalizedBox { X = 0.2, Y = 0.2, Width = 1e-5, Height = 1e-5 },
+                        },
+                    },
+                },
+            },
+        };
+
+        YoloExporter.Export(fs, project, exportRoot);
+
+        var detectLines = fs.File.ReadAllLines(fs.Path.Combine(exportRoot, "detect", "labels", "train", "narrow-box.txt"));
+        var segmentLines = fs.File.ReadAllLines(fs.Path.Combine(exportRoot, "segment", "labels", "train", "narrow-box.txt"));
+        Assert.Single(detectLines);
+        Assert.Empty(segmentLines);
+
+        var (reimportedDetect, detectValidation) = YoloImporter.ImportFromDataYaml(fs, fs.Path.Combine(exportRoot, "detect", "data.yaml"));
+        Assert.Empty(detectValidation.Warnings);
+        Assert.Single(reimportedDetect.Images[0].Annotations);
+
+        var (reimportedSegment, segmentValidation) = YoloImporter.ImportFromDataYaml(fs, fs.Path.Combine(exportRoot, "segment", "data.yaml"));
+        Assert.Empty(segmentValidation.Warnings);
+        Assert.Empty(reimportedSegment.Images[0].Annotations);
+    }
+
+    [Fact]
+    public void Export_fails_before_modifying_output_when_classes_empty()
+    {
+        using var scope = new TestFileSystemScope();
+        var fs = scope.FileSystem;
+        var imagePath = InMemoryFileSystem.PreparePath(fs, "imgs", "sample.png");
+        fs.File.WriteAllBytes(imagePath, TinyPng);
+        var exportRoot = InMemoryFileSystem.PreparePath(fs, "out");
+        var existingFile = InMemoryFileSystem.PreparePath(fs, "out", "detect", "images", "train", "existing.png");
+        fs.File.WriteAllBytes(existingFile, TinyPng);
+
+        var project = new AnnotationProject
+        {
+            Classes = [],
+            Images = [new ImageItem { AbsolutePath = imagePath }],
+        };
+
+        var ex = Assert.Throws<ProjectValidationException>(() => YoloExporter.Export(fs, project, exportRoot));
+        Assert.Contains("at least one class", ex.Message, StringComparison.Ordinal);
+        Assert.True(fs.File.Exists(existingFile));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Export_fails_before_modifying_output_when_class_name_is_null_or_whitespace(string? invalidName)
+    {
+        using var scope = new TestFileSystemScope();
+        var fs = scope.FileSystem;
+        var imagePath = InMemoryFileSystem.PreparePath(fs, "imgs", "sample.png");
+        fs.File.WriteAllBytes(imagePath, TinyPng);
+        var exportRoot = InMemoryFileSystem.PreparePath(fs, "out");
+        var existingFile = InMemoryFileSystem.PreparePath(fs, "out", "detect", "images", "train", "existing.png");
+        fs.File.WriteAllBytes(existingFile, TinyPng);
+
+        var project = new AnnotationProject
+        {
+            Classes = [new LabelClass { Id = 0, Name = invalidName! }],
+            Images = [new ImageItem { AbsolutePath = imagePath }],
+        };
+
+        var ex = Assert.Throws<ProjectValidationException>(() => YoloExporter.Export(fs, project, exportRoot));
+        Assert.Contains("empty name", ex.Message, StringComparison.Ordinal);
+        Assert.True(fs.File.Exists(existingFile));
+    }
+
+    [Fact]
+    public void Export_fails_before_modifying_output_when_class_is_null_or_has_negative_id()
+    {
+        using var scope = new TestFileSystemScope();
+        var fs = scope.FileSystem;
+        var imagePath = InMemoryFileSystem.PreparePath(fs, "imgs", "sample.png");
+        fs.File.WriteAllBytes(imagePath, TinyPng);
+        var exportRoot = InMemoryFileSystem.PreparePath(fs, "out");
+        var existingFile = InMemoryFileSystem.PreparePath(fs, "out", "detect", "images", "train", "existing.png");
+        fs.File.WriteAllBytes(existingFile, TinyPng);
+
+        var project = new AnnotationProject
+        {
+            Classes = [null!, new LabelClass { Id = -1, Name = "bad" }],
+            Images = [new ImageItem { AbsolutePath = imagePath }],
+        };
+
+        var ex = Assert.Throws<ProjectValidationException>(() => YoloExporter.Export(fs, project, exportRoot));
+        Assert.Contains("classes[0] is null", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("non-negative", ex.Message, StringComparison.Ordinal);
+        Assert.True(fs.File.Exists(existingFile));
+    }
+
+    [Fact]
+    public void PolygonToBoundingBox_returns_empty_box_for_odd_coordinate_count()
+    {
+        var box = YoloFormat.PolygonToBoundingBox([0.1, 0.2, 0.4, 0.5, 0.6]);
+        Assert.Equal(0.0, box.Width);
+        Assert.Equal(0.0, box.Height);
+    }
+
+    [Fact]
+    public void TryFormat_rejects_negative_class_id_and_normalizes_negative_zero()
+    {
+        Assert.False(YoloFormat.TryFormatDetectLine(-1, new NormalizedBox { X = 0.1, Y = 0.1, Width = 0.2, Height = 0.2 }, out _));
+        Assert.False(YoloFormat.TryFormatSegmentLine(-1, [0.1, 0.1, 0.5, 0.1, 0.3, 0.6], out _));
+
+        Assert.True(YoloFormat.TryFormatSegmentLine(0, [0.0, 0.0, 0.5, 0.0, 0.5, 0.5], out var segLine));
+        Assert.DoesNotContain("-0", segLine, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Export_cleans_up_partial_output_when_io_error_occurs_mid_export()
+    {
+        using var scope = new TestFileSystemScope();
+        var fs = scope.FileSystem;
+        var imagePath = InMemoryFileSystem.PreparePath(fs, "imgs", "sample.png");
+        fs.File.WriteAllBytes(imagePath, TinyPng);
+        var exportRoot = InMemoryFileSystem.UnderRoot(fs, "out");
+
+        var hookedFileSystem = new HookedFileSystem(
+            fs,
+            onWriteAllText: path =>
+            {
+                if (path.Contains("segment", StringComparison.Ordinal) && path.EndsWith("data.yaml", StringComparison.Ordinal))
+                {
+                    throw new IOException("Simulated disk full");
+                }
+            });
+
+        var project = new AnnotationProject
+        {
+            Classes = { new LabelClass { Id = 0, Name = "cat" } },
+            Images =
+            {
+                new ImageItem
+                {
+                    AbsolutePath = imagePath,
+                    Annotations =
+                    {
+                        new Annotation
+                        {
+                            ClassId = 0,
+                            Kind = AnnotationKind.Box,
+                            Box = new NormalizedBox { X = 0.1, Y = 0.1, Width = 0.2, Height = 0.2 },
+                        },
+                    },
+                },
+            },
+        };
+
+        var ex = Assert.Throws<IOException>(() => YoloExporter.Export(hookedFileSystem, project, exportRoot));
+        Assert.Equal("Simulated disk full", ex.Message);
+        Assert.False(fs.Directory.Exists(fs.Path.Combine(exportRoot, "detect")));
+        Assert.False(fs.Directory.Exists(fs.Path.Combine(exportRoot, "segment")));
+    }
+
+    [Fact]
+    public void Export_fails_before_modifying_output_when_annotation_structure_is_corrupt()
+    {
+        using var scope = new TestFileSystemScope();
+        var fs = scope.FileSystem;
+        var imagePath = InMemoryFileSystem.PreparePath(fs, "imgs", "sample.png");
+        fs.File.WriteAllBytes(imagePath, TinyPng);
+        var exportRoot = InMemoryFileSystem.PreparePath(fs, "out");
+        var existingFile = InMemoryFileSystem.PreparePath(fs, "out", "detect", "images", "train", "existing.png");
+        fs.File.WriteAllBytes(existingFile, TinyPng);
+
+        var project = new AnnotationProject
+        {
+            Classes = { new LabelClass { Id = 0, Name = "cat" } },
+            Images =
+            {
+                new ImageItem
+                {
+                    AbsolutePath = imagePath,
+                    Annotations =
+                    {
+                        null!,
+                        new Annotation { ClassId = 0, Kind = AnnotationKind.Box, Box = null },
+                        new Annotation { ClassId = 0, Kind = AnnotationKind.Polygon, PolygonPoints = null! },
+                        new Annotation { ClassId = 0, Kind = (AnnotationKind)99 },
+                    },
+                },
+            },
+        };
+
+        var ex = Assert.Throws<ProjectValidationException>(() => YoloExporter.Export(fs, project, exportRoot));
+        Assert.Contains("entry is null", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("box is missing", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("missing polygonPoints array", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("unknown kind", ex.Message, StringComparison.Ordinal);
+        Assert.True(fs.File.Exists(existingFile));
+    }
+
+    [Fact]
+    public void FindMissingImages_throws_validation_error_when_images_null_or_contains_null()
+    {
+        using var scope = new TestFileSystemScope();
+        var fs = scope.FileSystem;
+
+        var nullImagesProject = new AnnotationProject { Images = null! };
+        var ex1 = Assert.Throws<ProjectValidationException>(() => YoloExporter.FindMissingImages(fs, nullImagesProject));
+        Assert.Contains("Missing images array", ex1.Message, StringComparison.Ordinal);
+
+        var nullItemProject = new AnnotationProject { Images = [null!] };
+        var ex2 = Assert.Throws<ProjectValidationException>(() => YoloExporter.FindMissingImages(fs, nullItemProject));
+        Assert.Contains("image[0] is null", ex2.Message, StringComparison.Ordinal);
     }
 }

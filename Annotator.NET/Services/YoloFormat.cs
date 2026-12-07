@@ -13,6 +13,8 @@ public static class YoloFormat
 {
     public const double MinPolygonArea = 1e-9;
 
+    internal const double BoundsEpsilon = 1e-9;
+
     private const double RoundingEpsilon = 1e-5;
 
     public static (double Cx, double Cy, double W, double H) BoxToYoloDetect(NormalizedBox box)
@@ -35,7 +37,7 @@ public static class YoloFormat
     public static NormalizedBox PolygonToBoundingBox(IReadOnlyList<double> points)
     {
         ArgumentNullException.ThrowIfNull(points);
-        if (points.Count < 4)
+        if (points.Count < 4 || points.Count % 2 != 0)
         {
             return new NormalizedBox();
         }
@@ -116,6 +118,46 @@ public static class YoloFormat
         return string.Join(' ', parts);
     }
 
+    public static bool TryFormatDetectLine(int classId, NormalizedBox? box, out string line)
+    {
+        line = string.Empty;
+        if (classId < 0 || !TryNormalizeBox(box, out var normalized))
+        {
+            return false;
+        }
+
+        var formatted = FormatDetectLine(classId, normalized);
+        if (!TryParseLine(formatted, out var parsedClassId, out var parsed)
+            || parsedClassId != classId
+            || parsed.Kind != AnnotationKind.Box)
+        {
+            return false;
+        }
+
+        line = formatted;
+        return true;
+    }
+
+    public static bool TryFormatSegmentLine(int classId, IReadOnlyList<double>? points, out string line)
+    {
+        line = string.Empty;
+        if (classId < 0 || !IsValidPolygon(points))
+        {
+            return false;
+        }
+
+        var formatted = FormatSegmentLine(classId, points!);
+        if (!TryParseLine(formatted, out var parsedClassId, out var parsed)
+            || parsedClassId != classId
+            || parsed.Kind != AnnotationKind.Polygon)
+        {
+            return false;
+        }
+
+        line = formatted;
+        return true;
+    }
+
     public static bool TryParseLine(string line, out int classId, out Annotation annotation)
         => TryParseLine(line, out classId, out annotation, out _);
 
@@ -173,6 +215,72 @@ public static class YoloFormat
             : "polygon requires at least 3 points (6 coordinates)";
         return false;
     }
+
+    internal static bool TryNormalizeBox(NormalizedBox? box, out NormalizedBox normalized)
+    {
+        if (box is null
+            || !IsUnitCoordinate(box.X)
+            || !IsUnitCoordinate(box.Y)
+            || !IsUnitCoordinate(box.Width)
+            || !IsUnitCoordinate(box.Height)
+            || box.Width <= 0.0
+            || box.Height <= 0.0)
+        {
+            normalized = new NormalizedBox();
+            return false;
+        }
+
+        var rawRight = box.X + box.Width;
+        var rawBottom = box.Y + box.Height;
+        if (!double.IsFinite(rawRight)
+            || !double.IsFinite(rawBottom)
+            || rawRight > 1.0 + BoundsEpsilon
+            || rawBottom > 1.0 + BoundsEpsilon)
+        {
+            normalized = new NormalizedBox();
+            return false;
+        }
+
+        var right = Math.Min(1.0, rawRight);
+        var bottom = Math.Min(1.0, rawBottom);
+        var width = right - box.X;
+        var height = bottom - box.Y;
+        if (width <= 0.0 || height <= 0.0)
+        {
+            normalized = new NormalizedBox();
+            return false;
+        }
+
+        normalized = new NormalizedBox
+        {
+            X = box.X,
+            Y = box.Y,
+            Width = width,
+            Height = height,
+        };
+        return true;
+    }
+
+    internal static bool IsValidPolygon(IReadOnlyList<double>? points)
+    {
+        if (points is null || points.Count < 6 || points.Count % 2 != 0)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < points.Count; i++)
+        {
+            if (!IsUnitCoordinate(points[i]))
+            {
+                return false;
+            }
+        }
+
+        return ComputePolygonArea(points) >= MinPolygonArea;
+    }
+
+    private static bool IsUnitCoordinate(double value) =>
+        double.IsFinite(value) && value >= 0.0 && value <= 1.0;
 
     private static bool TryBuildBoxAnnotation(double[] values, Annotation annotation, out string? errorReason)
     {
@@ -262,5 +370,9 @@ public static class YoloFormat
         return true;
     }
 
-    private static string F(double v) => v.ToString("0.######", CultureInfo.InvariantCulture);
+    private static string F(double v)
+    {
+        var formatted = v.ToString("0.######", CultureInfo.InvariantCulture);
+        return string.Equals(formatted, "-0", StringComparison.Ordinal) ? "0" : formatted;
+    }
 }
