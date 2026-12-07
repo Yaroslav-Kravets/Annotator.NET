@@ -21,7 +21,6 @@ public partial class MainWindow : Window
     private bool syncingView;
     private bool allowClose;
     private bool handlingClose;
-    private bool closeAfterBusy;
     private MainViewModel? subscribedVm;
     private MenuItem? removeImageMenuItem;
 
@@ -113,24 +112,7 @@ public partial class MainWindow : Window
         if (vm.IsBusy)
         {
             e.Cancel = true;
-            if (this.closeAfterBusy)
-            {
-                vm.NotifyCloseBlockedWhileBusy(cancelling: true);
-                return;
-            }
-
-            if (vm.CanCancelBusyOperation)
-            {
-                this.closeAfterBusy = true;
-                vm.NotifyCloseRequestedWhileBusy();
-                vm.CancelBusyOperationCommand.Execute(null);
-                vm.NotifyCloseBlockedWhileBusy(cancelling: true);
-            }
-            else
-            {
-                vm.NotifyCloseBlockedWhileBusy(cancelling: false);
-            }
-
+            vm.RequestCloseWhileBusy();
             return;
         }
 
@@ -176,8 +158,6 @@ public partial class MainWindow : Window
 
     private void OnViewModelCloseRequested(object? sender, EventArgs e)
     {
-        this.closeAfterBusy = false;
-        this.allowClose = true;
         this.Close();
     }
 

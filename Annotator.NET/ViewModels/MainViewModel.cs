@@ -273,14 +273,36 @@ public partial class MainViewModel : ObservableObject, IDisposable
         this.CanCancelBusyOperation = false;
     }
 
-    public void NotifyCloseBlockedWhileBusy(bool cancelling)
+    public void RequestCloseWhileBusy()
     {
-        this.StatusText = cancelling
-            ? "Cancelling operation…"
-            : "Operation in progress…";
-    }
+        if (!this.IsBusy)
+        {
+            return;
+        }
 
-    public void NotifyCloseRequestedWhileBusy() => this.closeAfterFileOperation = true;
+        if (this.closeAfterFileOperation)
+        {
+            this.StatusText = "Cancelling operation…";
+            return;
+        }
+
+        if (this.CanCancelBusyOperation)
+        {
+            this.closeAfterFileOperation = true;
+            this.CancelBusyOperation();
+            this.StatusText = "Cancelling operation…";
+            return;
+        }
+
+        if (this.busyCts?.IsCancellationRequested == true)
+        {
+            this.closeAfterFileOperation = true;
+            this.StatusText = "Cancelling operation…";
+            return;
+        }
+
+        this.StatusText = "Operation in progress…";
+    }
 
     public event EventHandler? CloseRequested;
 
@@ -1069,6 +1091,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         using var cts = new CancellationTokenSource();
         this.busyCts = cts;
+        this.closeAfterFileOperation = false;
         this.IsBusy = true;
         this.IsBusyIndeterminate = true;
         this.BusyProgress = 0;
@@ -1100,10 +1123,16 @@ public partial class MainViewModel : ObservableObject, IDisposable
         });
         var progress = new ThrottledProgress(rawProgress);
 
+        var cancelled = false;
         try
         {
             var result = await operation(progress, cts.Token);
             return (true, result);
+        }
+        catch (OperationCanceledException)
+        {
+            cancelled = true;
+            throw;
         }
         finally
         {
@@ -1112,6 +1141,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
             this.CanCancelBusyOperation = false;
             this.IsBusyIndeterminate = false;
             this.BusyProgress = 0;
+            if (!cancelled)
+            {
+                this.closeAfterFileOperation = false;
+            }
+
             this.IsBusy = false;
         }
     }
@@ -1122,31 +1156,34 @@ public partial class MainViewModel : ObservableObject, IDisposable
         string cancelledStatus,
         Func<Task> operation)
     {
+        var shouldClose = false;
         try
         {
             await operation();
-            this.closeAfterFileOperation = false;
         }
         catch (OperationCanceledException)
         {
             this.StatusText = cancelledStatus;
-            if (this.closeAfterFileOperation)
-            {
-                this.closeAfterFileOperation = false;
-                this.CloseRequested?.Invoke(this, EventArgs.Empty);
-            }
+            shouldClose = this.closeAfterFileOperation;
         }
         catch (ProjectValidationException ex)
         {
-            this.closeAfterFileOperation = false;
             await this.ReportFileOperationFailureAsync(errorTitle, failureStatus, ex.Result);
         }
         catch (Exception ex) when (IsHandledFileException(ex))
         {
-            this.closeAfterFileOperation = false;
             var vr = new ValidationResult();
             vr.AddError(ex.Message);
             await this.ReportFileOperationFailureAsync(errorTitle, failureStatus, vr);
+        }
+        finally
+        {
+            this.closeAfterFileOperation = false;
+        }
+
+        if (shouldClose)
+        {
+            this.CloseRequested?.Invoke(this, EventArgs.Empty);
         }
     }
 
