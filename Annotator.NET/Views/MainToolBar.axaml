@@ -50,30 +50,36 @@
       </Viewbox>
     </Button>
     <Border Width="1" Height="28" Margin="4,0" Background="{DynamicResource SystemControlForegroundBaseMediumLowBrush}" VerticalAlignment="Center" />
-    <ToggleButton Classes="toolbar-icon toolbar-tool"
-                  IsEnabled="{Binding CanUseDrawingTool}"
-                  IsChecked="{Binding CurrentTool, Converter={StaticResource EditorToolIsActive}, ConverterParameter=Select, Mode=TwoWay}"
-                  ToolTip.Tip="Select (V)">
+    <RadioButton Classes="toolbar-icon toolbar-tool"
+                 Theme="{StaticResource {x:Type ToggleButton}}"
+                 GroupName="EditorTool"
+                 IsEnabled="{Binding CanUseDrawingTool}"
+                 IsChecked="{Binding CurrentTool, Converter={StaticResource EditorToolIsActive}, ConverterParameter=Select, Mode=TwoWay}"
+                 ToolTip.Tip="Select (V)">
       <Viewbox Width="22" Height="22">
         <Path Data="{StaticResource GeoSelect}" Stretch="Uniform" />
       </Viewbox>
-    </ToggleButton>
-    <ToggleButton Classes="toolbar-icon toolbar-tool"
-                  IsEnabled="{Binding CanUseDrawingTool}"
-                  IsChecked="{Binding CurrentTool, Converter={StaticResource EditorToolIsActive}, ConverterParameter=Box, Mode=TwoWay}"
-                  ToolTip.Tip="Box (B)">
+    </RadioButton>
+    <RadioButton Classes="toolbar-icon toolbar-tool"
+                 Theme="{StaticResource {x:Type ToggleButton}}"
+                 GroupName="EditorTool"
+                 IsEnabled="{Binding CanUseDrawingTool}"
+                 IsChecked="{Binding CurrentTool, Converter={StaticResource EditorToolIsActive}, ConverterParameter=Box, Mode=TwoWay}"
+                 ToolTip.Tip="Box (B)">
       <Viewbox Width="22" Height="22">
         <Path Data="{StaticResource GeoBox}" Stretch="Uniform" />
       </Viewbox>
-    </ToggleButton>
-    <ToggleButton Classes="toolbar-icon toolbar-tool"
-                  IsEnabled="{Binding CanUseDrawingTool}"
-                  IsChecked="{Binding CurrentTool, Converter={StaticResource EditorToolIsActive}, ConverterParameter=Polygon, Mode=TwoWay}"
-                  ToolTip.Tip="Polygon (P)">
+    </RadioButton>
+    <RadioButton Classes="toolbar-icon toolbar-tool"
+                 Theme="{StaticResource {x:Type ToggleButton}}"
+                 GroupName="EditorTool"
+                 IsEnabled="{Binding CanUseDrawingTool}"
+                 IsChecked="{Binding CurrentTool, Converter={StaticResource EditorToolIsActive}, ConverterParameter=Polygon, Mode=TwoWay}"
+                 ToolTip.Tip="Polygon (P)">
       <Viewbox Width="22" Height="22">
         <Path Data="{StaticResource GeoPolygon}" Stretch="Uniform" />
       </Viewbox>
-    </ToggleButton>
+    </RadioButton>
     <Border Width="1" Height="28" Margin="4,0" Background="{DynamicResource SystemControlForegroundBaseMediumLowBrush}" VerticalAlignment="Center" />
     <Button Classes="toolbar-icon" Command="{Binding DeleteSelectedAnnotationCommand}" ToolTip.Tip="Delete annotation (Delete)">
       <Viewbox Width="22" Height="22">
