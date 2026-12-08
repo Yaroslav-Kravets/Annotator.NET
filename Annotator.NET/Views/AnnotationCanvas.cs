@@ -97,6 +97,7 @@ public class AnnotationCanvas : Control
     private INotifyCollectionChanged? watchedClasses;
     private INotifyCollectionChanged? watchedAnnotations;
     private bool isAttachedToVisualTree;
+    private ContextMenu? activeClassMenu;
 
     public Bitmap? Image
     {
@@ -176,6 +177,8 @@ public class AnnotationCanvas : Control
         || this.geometryEditPending;
 
     internal bool IsMarchingAntsRunning => this.marchingAntsRunning;
+
+    internal ContextMenu? ActiveClassMenu => this.activeClassMenu;
 
     internal event EventHandler? VisualInvalidated;
 
@@ -876,18 +879,25 @@ public class AnnotationCanvas : Control
                         },
                     },
                 },
+                ToggleType = MenuItemToggleType.CheckBox,
                 IsChecked = classId == ann.ClassId,
             };
             item.Click += (_, _) =>
             {
-                if (classId != ann.ClassId)
-                {
-                    this.AnnotationClassChanged?.Invoke(this, new AnnotationClassChangedEventArgs(ann, classId));
-                }
+                this.AnnotationClassChanged?.Invoke(this, new AnnotationClassChangedEventArgs(ann, classId));
             };
             menu.Items.Add(item);
         }
 
+        menu.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(this.activeClassMenu, menu))
+            {
+                this.activeClassMenu = null;
+            }
+        };
+
+        this.activeClassMenu = menu;
         menu.PlacementTarget = this;
         menu.Open(this);
     }
