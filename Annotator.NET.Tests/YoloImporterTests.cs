@@ -445,4 +445,153 @@ public class YoloImporterTests
         var ex = Assert.Throws<ProjectValidationException>(() => YoloImporter.ImportFromDataYaml(fs, yaml));
         Assert.Contains("list entries must be paths", ex.Message, StringComparison.OrdinalIgnoreCase);
     }
+
+    [Fact]
+    public void Txt_split_in_subdirectory_resolves_entries_relative_to_txt_parent_dir()
+    {
+        using var scope = new TestFileSystemScope();
+        var fs = scope.FileSystem;
+        var img1 = InMemoryFileSystem.PreparePath(fs, "ds", "images", "train", "a.png");
+        var img2 = InMemoryFileSystem.PreparePath(fs, "ds", "splits", "local.png");
+        fs.File.WriteAllBytes(img1, TinyPng);
+        fs.File.WriteAllBytes(img2, TinyPng);
+        var lbl1 = InMemoryFileSystem.PreparePath(fs, "ds", "labels", "train", "a.txt");
+        fs.File.WriteAllText(lbl1, "0 0.5 0.5 0.2 0.2\n");
+        var lbl2 = InMemoryFileSystem.PreparePath(fs, "ds", "splits", "local.txt");
+        fs.File.WriteAllText(lbl2, "1 0.5 0.5 0.2 0.2\n");
+        var listFile = InMemoryFileSystem.PreparePath(fs, "ds", "splits", "train.txt");
+        fs.File.WriteAllText(listFile, "../images/train/a.png\n./local.png\n");
+        var yaml = InMemoryFileSystem.PreparePath(fs, "ds", "data.yaml");
+        fs.File.WriteAllText(yaml, "path: .\ntrain: splits/train.txt\nnames:\n  - cat\n  - dog\n");
+
+        var (project, validation) = YoloImporter.ImportFromDataYaml(fs, yaml);
+        Assert.Empty(validation.Warnings);
+        Assert.Equal(2, project.Images.Count);
+        var first = Assert.Single(project.Images, i => i.FileName == "a.png");
+        Assert.Equal(0, Assert.Single(first.Annotations).ClassId);
+        var second = Assert.Single(project.Images, i => i.FileName == "local.png");
+        Assert.Equal(1, Assert.Single(second.Annotations).ClassId);
+    }
+
+    [Fact]
+    public void Txt_split_in_subdirectory_falls_back_to_dataset_root()
+    {
+        using var scope = new TestFileSystemScope();
+        var fs = scope.FileSystem;
+        var img = InMemoryFileSystem.PreparePath(fs, "ds", "images", "train", "a.png");
+        fs.File.WriteAllBytes(img, TinyPng);
+        var lbl = InMemoryFileSystem.PreparePath(fs, "ds", "labels", "train", "a.txt");
+        fs.File.WriteAllText(lbl, "0 0.5 0.5 0.2 0.2\n");
+        var listFile = InMemoryFileSystem.PreparePath(fs, "ds", "splits", "train.txt");
+        fs.File.WriteAllText(listFile, "images/train/a.png\n");
+        var yaml = InMemoryFileSystem.PreparePath(fs, "ds", "data.yaml");
+        fs.File.WriteAllText(yaml, "path: .\ntrain: splits/train.txt\nnames:\n  - cat\n");
+
+        var (project, validation) = YoloImporter.ImportFromDataYaml(fs, yaml);
+        Assert.Empty(validation.Warnings);
+        var imported = Assert.Single(project.Images);
+        Assert.Equal("a.png", imported.FileName);
+        Assert.Single(imported.Annotations);
+    }
+
+    [Fact]
+    public void Windows_backslashes_in_yaml_and_txt_splits_import_on_all_platforms()
+    {
+        using var scope = new TestFileSystemScope();
+        var fs = scope.FileSystem;
+        var trainImg = InMemoryFileSystem.PreparePath(fs, "outer", "sub", "ds", "images", "train", "a.png");
+        var valImg = InMemoryFileSystem.PreparePath(fs, "outer", "sub", "ds", "images", "val", "b.png");
+        fs.File.WriteAllBytes(trainImg, TinyPng);
+        fs.File.WriteAllBytes(valImg, TinyPng);
+        var trainLbl = InMemoryFileSystem.PreparePath(fs, "outer", "sub", "ds", "labels", "train", "a.txt");
+        var valLbl = InMemoryFileSystem.PreparePath(fs, "outer", "sub", "ds", "labels", "val", "b.txt");
+        fs.File.WriteAllText(trainLbl, "0 0.5 0.5 0.2 0.2\n");
+        fs.File.WriteAllText(valLbl, "1 0.5 0.5 0.2 0.2\n");
+        var valList = InMemoryFileSystem.PreparePath(fs, "outer", "sub", "ds", "splits", "val.txt");
+        fs.File.WriteAllText(valList, "..\\images\\val\\b.png\n");
+        var yaml = InMemoryFileSystem.PreparePath(fs, "outer", "data.yaml");
+        fs.File.WriteAllText(yaml, "path: sub\\ds\ntrain: images\\train\nval: splits\\val.txt\nnames:\n  - cat\n  - dog\n");
+
+        var (project, validation) = YoloImporter.ImportFromDataYaml(fs, yaml);
+        Assert.Empty(validation.Warnings);
+        Assert.Equal(2, project.Images.Count);
+        var first = Assert.Single(project.Images, i => i.FileName == "a.png");
+        Assert.Equal(0, Assert.Single(first.Annotations).ClassId);
+        var second = Assert.Single(project.Images, i => i.FileName == "b.png");
+        Assert.Equal(1, Assert.Single(second.Annotations).ClassId);
+    }
+
+    [Fact]
+    public void Dataset_root_ending_in_images_finds_sibling_labels_folder()
+    {
+        using var scope = new TestFileSystemScope();
+        var fs = scope.FileSystem;
+        var img = InMemoryFileSystem.PreparePath(fs, "ds", "images", "train", "a.png");
+        fs.File.WriteAllBytes(img, TinyPng);
+        var lbl = InMemoryFileSystem.PreparePath(fs, "ds", "labels", "train", "a.txt");
+        fs.File.WriteAllText(lbl, "0 0.5 0.5 0.3 0.3\n");
+        var yaml = InMemoryFileSystem.PreparePath(fs, "ds", "data.yaml");
+        fs.File.WriteAllText(yaml, "path: images\ntrain: train\nnames:\n  - cat\n");
+
+        var (project, validation) = YoloImporter.ImportFromDataYaml(fs, yaml);
+        Assert.Empty(validation.Warnings);
+        var imported = Assert.Single(project.Images);
+        Assert.Single(imported.Annotations);
+    }
+
+    [Fact]
+    public void Flat_dataset_imports_colocated_label_file()
+    {
+        using var scope = new TestFileSystemScope();
+        var fs = scope.FileSystem;
+        var img = InMemoryFileSystem.PreparePath(fs, "ds", "a.png");
+        fs.File.WriteAllBytes(img, TinyPng);
+        var lbl = InMemoryFileSystem.PreparePath(fs, "ds", "a.txt");
+        fs.File.WriteAllText(lbl, "0 0.5 0.5 0.3 0.3\n");
+        var yaml = InMemoryFileSystem.PreparePath(fs, "ds", "data.yaml");
+        fs.File.WriteAllText(yaml, "path: .\ntrain: .\nnames:\n  - cat\n");
+
+        var (project, validation) = YoloImporter.ImportFromDataYaml(fs, yaml);
+        Assert.Empty(validation.Warnings);
+        var imported = Assert.Single(project.Images);
+        Assert.Single(imported.Annotations);
+    }
+
+    [Fact]
+    public void Flat_dataset_prefers_labels_subfolder_when_present()
+    {
+        using var scope = new TestFileSystemScope();
+        var fs = scope.FileSystem;
+        var img = InMemoryFileSystem.PreparePath(fs, "ds", "a.png");
+        fs.File.WriteAllBytes(img, TinyPng);
+        var colocatedLbl = InMemoryFileSystem.PreparePath(fs, "ds", "a.txt");
+        fs.File.WriteAllText(colocatedLbl, "0 0.5 0.5 0.3 0.3\n");
+        var subfolderLbl = InMemoryFileSystem.PreparePath(fs, "ds", "labels", "a.txt");
+        fs.File.WriteAllText(subfolderLbl, "1 0.5 0.5 0.3 0.3\n");
+        var yaml = InMemoryFileSystem.PreparePath(fs, "ds", "data.yaml");
+        fs.File.WriteAllText(yaml, "path: .\ntrain: .\nnames:\n  - cat\n  - dog\n");
+
+        var (project, validation) = YoloImporter.ImportFromDataYaml(fs, yaml);
+        Assert.Empty(validation.Warnings);
+        var imported = Assert.Single(project.Images);
+        var ann = Assert.Single(imported.Annotations);
+        Assert.Equal(1, ann.ClassId);
+    }
+
+    [Fact]
+    public void LabelPathForImage_normalizes_result_with_GetFullPath()
+    {
+        using var scope = new TestFileSystemScope();
+        var fs = scope.FileSystem;
+        var unnormalizedRoot = InMemoryFileSystem.UnderRoot(fs, "ds", "sub", "..");
+        var unnormalizedImage = InMemoryFileSystem.UnderRoot(fs, "ds", "sub", "..", "images", "train", "sample.png");
+
+        var actual = YoloImporter.LabelPathForImage(fs, unnormalizedRoot, unnormalizedImage);
+
+        Assert.Equal(fs.Path.GetFullPath(actual), actual);
+        Assert.DoesNotContain("..", actual, StringComparison.Ordinal);
+        Assert.Equal(
+            fs.Path.GetFullPath(InMemoryFileSystem.UnderRoot(fs, "ds", "labels", "train", "sample.txt")),
+            actual);
+    }
 }

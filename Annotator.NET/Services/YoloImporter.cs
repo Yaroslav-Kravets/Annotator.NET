@@ -122,7 +122,7 @@ public static class YoloImporter
             return yamlDir;
         }
 
-        var pathValue = scalar.Value!.Trim();
+        var pathValue = NormalizeConfigPath(fs, scalar.Value!.Trim());
         if (string.IsNullOrEmpty(pathValue))
         {
             return yamlDir;
@@ -329,13 +329,15 @@ public static class YoloImporter
             return [];
         }
 
-        var value = scalar.Value!.Trim();
+        var value = NormalizeConfigPath(fs, scalar.Value!.Trim());
         if (value.EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
         {
             return ResolveImageListFile(fs, datasetRoot, splitName, value, validation, cancellationToken);
         }
 
-        var dir = fs.Path.IsPathRooted(value) ? value : fs.Path.Combine(datasetRoot, value);
+        var dir = fs.Path.IsPathRooted(value)
+            ? fs.Path.GetFullPath(value)
+            : fs.Path.GetFullPath(fs.Path.Combine(datasetRoot, value));
         if (!fs.Directory.Exists(dir))
         {
             throw Fail($"data.yaml '{splitName}': folder not found ({dir}).");
@@ -448,12 +450,16 @@ public static class YoloImporter
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var listFile = fs.Path.IsPathRooted(value) ? value : fs.Path.Combine(datasetRoot, value);
+        var normalizedListPath = NormalizeConfigPath(fs, value);
+        var listFile = fs.Path.IsPathRooted(normalizedListPath)
+            ? fs.Path.GetFullPath(normalizedListPath)
+            : fs.Path.GetFullPath(fs.Path.Combine(datasetRoot, normalizedListPath));
         if (!fs.File.Exists(listFile))
         {
             throw Fail($"data.yaml '{splitName}': image list file not found ({listFile}).");
         }
 
+        var listDir = fs.Path.GetDirectoryName(listFile) ?? datasetRoot;
         var listName = fs.Path.GetFileName(listFile);
         string[] lines;
         try
@@ -475,9 +481,8 @@ public static class YoloImporter
                 continue;
             }
 
-            var path = fs.Path.IsPathRooted(trimmed)
-                ? fs.Path.GetFullPath(trimmed)
-                : fs.Path.GetFullPath(fs.Path.Combine(datasetRoot, trimmed));
+            var normalizedEntry = NormalizeConfigPath(fs, trimmed);
+            var path = ResolveImageListEntryPath(fs, listDir, datasetRoot, normalizedEntry);
             if (!ImageFileScanner.IsSupportedImagePath(fs, path))
             {
                 validation.AddWarning($"{listName}, line {i + 1}: skipped unsupported image file '{trimmed}'.");
@@ -512,37 +517,126 @@ public static class YoloImporter
 
     internal static string LabelPathForImage(IFileSystem fs, string datasetRoot, string imagePath)
     {
-        var rel = fs.Path.GetRelativePath(datasetRoot, imagePath);
-        var isRooted = fs.Path.IsPathRooted(rel);
-        var root = isRooted ? (fs.Path.GetPathRoot(imagePath) ?? string.Empty) : datasetRoot;
-        var subPath = isRooted ? imagePath[root.Length..] : rel;
+        var fullImagePath = fs.Path.GetFullPath(imagePath);
+        var fullDatasetRoot = fs.Path.GetFullPath(datasetRoot);
+        var baseName = fs.Path.GetFileNameWithoutExtension(fullImagePath) + ".txt";
+        var candidates = new List<string>(3);
 
-        var parts = subPath.Split(
-            new[] { fs.Path.DirectorySeparatorChar, fs.Path.AltDirectorySeparatorChar },
-            StringSplitOptions.RemoveEmptyEntries).ToList();
-        if (parts.Count > 1)
+        var replacedImagesPath = TryReplaceLastImagesSegment(fs, fullImagePath, baseName);
+        if (replacedImagesPath is not null)
         {
-            var imagesIdx = parts.FindLastIndex(
-                parts.Count - 2,
-                p => p.Equals("images", StringComparison.OrdinalIgnoreCase));
-            if (imagesIdx >= 0)
+            candidates.Add(replacedImagesPath);
+        }
+
+        if (IsImageDirectlyInDirectory(fs, fullDatasetRoot, fullImagePath))
+        {
+            candidates.Add(fs.Path.GetFullPath(fs.Path.Combine(fullDatasetRoot, "labels", baseName)));
+        }
+
+        var imageDir = fs.Path.GetDirectoryName(fullImagePath);
+        if (!string.IsNullOrEmpty(imageDir))
+        {
+            candidates.Add(fs.Path.GetFullPath(fs.Path.Combine(imageDir, baseName)));
+        }
+
+        foreach (var candidate in candidates)
+        {
+            if (fs.File.Exists(candidate))
             {
-                parts[imagesIdx] = "labels";
+                return candidate;
             }
         }
 
-        var labelDir = parts.Count > 1
-            ? fs.Path.Combine(parts.Take(parts.Count - 1).ToArray())
-            : string.Empty;
-        if (!isRooted && string.IsNullOrEmpty(labelDir))
+        return candidates.Count > 0
+            ? candidates[0]
+            : fs.Path.GetFullPath(fs.Path.Combine(fullDatasetRoot, "labels", baseName));
+    }
+
+    private static string NormalizeConfigPath(IFileSystem fs, string value)
+    {
+        if (fs.Path.DirectorySeparatorChar == '\\' || fs.Path.AltDirectorySeparatorChar == '\\')
         {
-            labelDir = "labels";
+            return value;
         }
 
-        var baseName = fs.Path.GetFileNameWithoutExtension(imagePath) + ".txt";
-        return string.IsNullOrEmpty(labelDir)
-            ? fs.Path.Combine(root, baseName)
-            : fs.Path.Combine(root, labelDir, baseName);
+        if (fs.Path.IsPathRooted(value) || IsWindowsRootedPath(value))
+        {
+            return value;
+        }
+
+        return value.Replace('\\', fs.Path.DirectorySeparatorChar);
+    }
+
+    private static bool IsWindowsRootedPath(string value)
+    {
+        return value.StartsWith(@"\\", StringComparison.Ordinal)
+               || (value.Length >= 2 && char.IsAsciiLetter(value[0]) && value[1] == ':');
+    }
+
+    private static string ResolveImageListEntryPath(
+        IFileSystem fs,
+        string listDir,
+        string datasetRoot,
+        string entry)
+    {
+        if (fs.Path.IsPathRooted(entry))
+        {
+            return fs.Path.GetFullPath(entry);
+        }
+
+        var fromListDir = fs.Path.GetFullPath(fs.Path.Combine(listDir, entry));
+        if (fs.File.Exists(fromListDir))
+        {
+            return fromListDir;
+        }
+
+        var fromDatasetRoot = fs.Path.GetFullPath(fs.Path.Combine(datasetRoot, entry));
+        if (fs.File.Exists(fromDatasetRoot))
+        {
+            return fromDatasetRoot;
+        }
+
+        return fromListDir;
+    }
+
+    private static string? TryReplaceLastImagesSegment(IFileSystem fs, string fullImagePath, string labelFileName)
+    {
+        var root = fs.Path.GetPathRoot(fullImagePath) ?? string.Empty;
+        var subPath = fullImagePath[root.Length..];
+        var parts = subPath.Split(
+            new[] { fs.Path.DirectorySeparatorChar, fs.Path.AltDirectorySeparatorChar },
+            StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length < 2)
+        {
+            return null;
+        }
+
+        var imagesIdx = Array.FindLastIndex(
+            parts,
+            parts.Length - 2,
+            p => p.Equals("images", StringComparison.OrdinalIgnoreCase));
+        if (imagesIdx < 0)
+        {
+            return null;
+        }
+
+        parts[imagesIdx] = "labels";
+        var labelDir = fs.Path.Combine(parts.Take(parts.Length - 1).ToArray());
+        return fs.Path.GetFullPath(fs.Path.Combine(root, labelDir, labelFileName));
+    }
+
+    private static bool IsImageDirectlyInDirectory(IFileSystem fs, string fullDir, string fullImagePath)
+    {
+        var imageDir = fs.Path.GetDirectoryName(fullImagePath);
+        if (string.IsNullOrEmpty(imageDir))
+        {
+            return false;
+        }
+
+        var normalizedDir = fs.Path.TrimEndingDirectorySeparator(fullDir);
+        var normalizedImageDir = fs.Path.TrimEndingDirectorySeparator(imageDir);
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        return string.Equals(normalizedDir, normalizedImageDir, comparison);
     }
 
     private static YamlNode? GetNode(YamlMappingNode root, string key)
