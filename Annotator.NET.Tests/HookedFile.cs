@@ -6,74 +6,109 @@
 
 namespace Annotator.NET.Tests;
 
-using System.Diagnostics.CodeAnalysis;
 using System.IO.Abstractions;
-using System.Reflection;
-using System.Runtime.ExceptionServices;
+using System.IO.Abstractions.TestingHelpers;
+using System.Text;
 
-[SuppressMessage("Performance", "CA1852:Seal internal types", Justification = "DispatchProxy generates a runtime subtype.")]
-internal class HookedFile : DispatchProxy
+internal sealed class HookedFile : MockFile
 {
-    private IFile inner = null!;
-    private Action<string>? onRead;
-    private Action<string>? onWrite;
-    private Action<string, string>? onCopy;
-    private Action<string, string>? onMove;
-    private Action<string>? onExists;
+    private readonly IFile inner;
+    private readonly Action<string>? onRead;
+    private readonly Action<string>? onWrite;
+    private readonly Action<string, string>? onCopy;
+    private readonly Action<string, string>? onMove;
+    private readonly Action<string>? onExists;
 
-    public static IFile Create(
-        IFile inner,
+    public HookedFile(
+        MockFileSystem fileSystem,
         Action<string>? onRead = null,
         Action<string>? onWrite = null,
         Action<string, string>? onCopy = null,
         Action<string, string>? onMove = null,
         Action<string>? onExists = null)
+        : base(RequireFileSystem(fileSystem))
     {
-        ArgumentNullException.ThrowIfNull(inner);
-        var proxy = Create<IFile, HookedFile>();
-        var instance = (HookedFile)(object)proxy;
-        instance.inner = inner;
-        instance.onRead = onRead;
-        instance.onWrite = onWrite;
-        instance.onCopy = onCopy;
-        instance.onMove = onMove;
-        instance.onExists = onExists;
-        return proxy;
+        this.inner = fileSystem.File;
+        this.onRead = onRead;
+        this.onWrite = onWrite;
+        this.onCopy = onCopy;
+        this.onMove = onMove;
+        this.onExists = onExists;
     }
 
-    protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+    public override string ReadAllText(string path)
     {
-        ArgumentNullException.ThrowIfNull(targetMethod);
+        this.onRead?.Invoke(path);
+        return this.inner.ReadAllText(path);
+    }
 
-        if (targetMethod.Name is nameof(IFile.ReadAllText) or nameof(IFile.ReadAllLines) && args is [string readPath, ..])
+    public override string ReadAllText(string path, Encoding encoding)
+    {
+        this.onRead?.Invoke(path);
+        return this.inner.ReadAllText(path, encoding);
+    }
+
+    public override string[] ReadAllLines(string path)
+    {
+        this.onRead?.Invoke(path);
+        return this.inner.ReadAllLines(path);
+    }
+
+    public override string[] ReadAllLines(string path, Encoding encoding)
+    {
+        this.onRead?.Invoke(path);
+        return this.inner.ReadAllLines(path, encoding);
+    }
+
+    public override void WriteAllText(string path, string? contents)
+    {
+        this.onWrite?.Invoke(path);
+        this.inner.WriteAllText(path, contents);
+    }
+
+    public override void WriteAllText(string path, string? contents, Encoding encoding)
+    {
+        this.onWrite?.Invoke(path);
+        this.inner.WriteAllText(path, contents, encoding);
+    }
+
+    public override void Copy(string sourceFileName, string destFileName)
+    {
+        this.onCopy?.Invoke(sourceFileName, destFileName);
+        this.inner.Copy(sourceFileName, destFileName);
+    }
+
+    public override void Copy(string sourceFileName, string destFileName, bool overwrite)
+    {
+        this.onCopy?.Invoke(sourceFileName, destFileName);
+        this.inner.Copy(sourceFileName, destFileName, overwrite);
+    }
+
+    public override void Move(string sourceFileName, string destFileName)
+    {
+        this.onMove?.Invoke(sourceFileName, destFileName);
+        this.inner.Move(sourceFileName, destFileName);
+    }
+
+    public override void Move(string sourceFileName, string destFileName, bool overwrite)
+    {
+        this.onMove?.Invoke(sourceFileName, destFileName);
+        this.inner.Move(sourceFileName, destFileName, overwrite);
+    }
+
+    public override bool Exists(string? path)
+    {
+        if (path is not null)
         {
-            this.onRead?.Invoke(readPath);
-        }
-        else if (targetMethod.Name == nameof(IFile.WriteAllText) && args is [string writePath, ..])
-        {
-            this.onWrite?.Invoke(writePath);
-        }
-        else if (targetMethod.Name == nameof(IFile.Copy) && args is [string src, string dst, ..])
-        {
-            this.onCopy?.Invoke(src, dst);
-        }
-        else if (targetMethod.Name == nameof(IFile.Move) && args is [string moveSrc, string moveDst, ..])
-        {
-            this.onMove?.Invoke(moveSrc, moveDst);
-        }
-        else if (targetMethod.Name == nameof(IFile.Exists) && args is [string existsPath])
-        {
-            this.onExists?.Invoke(existsPath);
+            this.onExists?.Invoke(path);
         }
 
-        try
-        {
-            return targetMethod.Invoke(this.inner, args);
-        }
-        catch (TargetInvocationException ex) when (ex.InnerException is not null)
-        {
-            ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
-            throw;
-        }
+        return this.inner.Exists(path);
+    }
+
+    private static MockFileSystem RequireFileSystem(MockFileSystem fileSystem)
+    {
+        ArgumentNullException.ThrowIfNull(fileSystem);
+        return fileSystem;
     }
 }

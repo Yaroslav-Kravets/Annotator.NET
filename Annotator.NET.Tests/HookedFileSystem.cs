@@ -7,13 +7,14 @@
 namespace Annotator.NET.Tests;
 
 using System.IO.Abstractions;
+using System.IO.Abstractions.TestingHelpers;
 
 internal sealed class HookedFileSystem : IFileSystem
 {
-    private readonly IFileSystem inner;
+    private readonly MockFileSystem inner;
 
     public HookedFileSystem(
-        IFileSystem inner,
+        MockFileSystem inner,
         Action<string>? onReadAllText = null,
         Action<string>? onWriteAllText = null,
         Action<string, string>? onCopy = null,
@@ -24,13 +25,20 @@ internal sealed class HookedFileSystem : IFileSystem
     {
         ArgumentNullException.ThrowIfNull(inner);
         this.inner = inner;
-        this.File = HookedFile.Create(inner.File, onReadAllText, onWriteAllText, onCopy, onMove, onExists);
+        var hasFileHooks = onReadAllText is not null
+            || onWriteAllText is not null
+            || onCopy is not null
+            || onMove is not null
+            || onExists is not null;
+        this.File = hasFileHooks
+            ? new HookedFile(inner, onReadAllText, onWriteAllText, onCopy, onMove, onExists)
+            : inner.File;
         this.Directory = onEnumerateFiles is null
             ? inner.Directory
-            : HookedDirectory.Create(inner.Directory, onEnumerateFiles);
+            : new HookedDirectory(inner, onEnumerateFiles);
         this.Path = onGetFullPath is null
             ? inner.Path
-            : HookedPath.Create(inner.Path, onGetFullPath);
+            : new HookedPath(inner, onGetFullPath);
     }
 
     public IFile File { get; }

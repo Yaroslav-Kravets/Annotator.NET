@@ -267,7 +267,7 @@ public class FileCommandErrorHandlingTests
         fs.Directory.CreateDirectory(folder);
         var hookedFileSystem = new HookedFileSystem(
             fs,
-            onEnumerateFiles: _ => throw (Exception)Activator.CreateInstance(exceptionType, "Directory access denied")!);
+            onEnumerateFiles: _ => throw CreateException(exceptionType, "Directory access denied"));
 
         var ui = new StubUserInteractionService();
         using var vm = new MainViewModel(hookedFileSystem);
@@ -323,7 +323,7 @@ public class FileCommandErrorHandlingTests
             {
                 if (p.EndsWith("bad-path.png", StringComparison.Ordinal))
                 {
-                    throw (Exception)Activator.CreateInstance(exceptionType, "Invalid image path")!;
+                    throw CreateException(exceptionType, "Invalid image path");
                 }
             });
 
@@ -383,7 +383,7 @@ public class FileCommandErrorHandlingTests
         fs.File.WriteAllText(projectPath, "{}");
         var hookedFileSystem = new HookedFileSystem(
             fs,
-            onReadAllText: _ => throw (Exception)Activator.CreateInstance(exceptionType, "Simulated failure")!);
+            onReadAllText: _ => throw CreateException(exceptionType, "Simulated failure"));
 
         var ui = new StubUserInteractionService();
         using var vm = new MainViewModel(hookedFileSystem);
@@ -576,4 +576,17 @@ public class FileCommandErrorHandlingTests
         Assert.Equal("Load project failed", vm.StatusText);
         Assert.Empty(vm.ImageRows);
     }
+
+    private static Exception CreateException(Type exceptionType, string message) =>
+        exceptionType switch
+        {
+            _ when exceptionType == typeof(IOException) => new IOException(message),
+            _ when exceptionType == typeof(UnauthorizedAccessException) => new UnauthorizedAccessException(message),
+            _ when exceptionType == typeof(InvalidOperationException) => new InvalidOperationException(message),
+            _ when exceptionType == typeof(ArgumentException) => new ArgumentException(message),
+            _ when exceptionType == typeof(NotSupportedException) => new NotSupportedException(message),
+            _ when exceptionType == typeof(InvalidDataException) => new InvalidDataException(message),
+            _ when exceptionType == typeof(SecurityException) => new SecurityException(message),
+            _ => throw new ArgumentOutOfRangeException(nameof(exceptionType), exceptionType, "Unsupported exception type."),
+        };
 }

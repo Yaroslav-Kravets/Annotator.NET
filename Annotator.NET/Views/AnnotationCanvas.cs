@@ -1230,7 +1230,7 @@ public class AnnotationCanvas : Control
         return true;
     }
 
-    private static void ApplyBoxCornerDrag(NormalizedBox box, NormalizedBox start, int corner, Point norm)
+    internal static void ApplyBoxCornerDrag(NormalizedBox box, NormalizedBox start, int corner, Point norm)
     {
         var nx = Clamp01(norm.X);
         var ny = Clamp01(norm.Y);

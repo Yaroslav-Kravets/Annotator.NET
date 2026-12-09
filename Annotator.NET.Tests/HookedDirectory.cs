@@ -6,46 +6,54 @@
 
 namespace Annotator.NET.Tests;
 
-using System.Diagnostics.CodeAnalysis;
 using System.IO.Abstractions;
-using System.Reflection;
-using System.Runtime.ExceptionServices;
+using System.IO.Abstractions.TestingHelpers;
 
-[SuppressMessage("Performance", "CA1852:Seal internal types", Justification = "DispatchProxy generates a runtime subtype.")]
-internal class HookedDirectory : DispatchProxy
+internal sealed class HookedDirectory : MockDirectory
 {
-    private IDirectory inner = null!;
-    private Action<string>? onEnumerateFiles;
+    private readonly IDirectory inner;
+    private readonly Action<string>? onEnumerateFiles;
 
-    public static IDirectory Create(
-        IDirectory inner,
+    public HookedDirectory(
+        MockFileSystem fileSystem,
         Action<string>? onEnumerateFiles = null)
+        : base(RequireFileSystem(fileSystem), fileSystem.Directory.GetCurrentDirectory())
     {
-        ArgumentNullException.ThrowIfNull(inner);
-        var proxy = Create<IDirectory, HookedDirectory>();
-        var instance = (HookedDirectory)(object)proxy;
-        instance.inner = inner;
-        instance.onEnumerateFiles = onEnumerateFiles;
-        return proxy;
+        this.inner = fileSystem.Directory;
+        this.onEnumerateFiles = onEnumerateFiles;
     }
 
-    protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+    public override string GetCurrentDirectory() => this.inner.GetCurrentDirectory();
+
+    public override void SetCurrentDirectory(string path) => this.inner.SetCurrentDirectory(path);
+
+    public override IEnumerable<string> EnumerateFiles(string path)
     {
-        ArgumentNullException.ThrowIfNull(targetMethod);
+        this.onEnumerateFiles?.Invoke(path);
+        return this.inner.EnumerateFiles(path);
+    }
 
-        if (targetMethod.Name == nameof(IDirectory.EnumerateFiles) && args is [string path, ..])
-        {
-            this.onEnumerateFiles?.Invoke(path);
-        }
+    public override IEnumerable<string> EnumerateFiles(string path, string searchPattern)
+    {
+        this.onEnumerateFiles?.Invoke(path);
+        return this.inner.EnumerateFiles(path, searchPattern);
+    }
 
-        try
-        {
-            return targetMethod.Invoke(this.inner, args);
-        }
-        catch (TargetInvocationException ex) when (ex.InnerException is not null)
-        {
-            ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
-            throw;
-        }
+    public override IEnumerable<string> EnumerateFiles(string path, string searchPattern, SearchOption searchOption)
+    {
+        this.onEnumerateFiles?.Invoke(path);
+        return this.inner.EnumerateFiles(path, searchPattern, searchOption);
+    }
+
+    public override IEnumerable<string> EnumerateFiles(string path, string searchPattern, EnumerationOptions enumerationOptions)
+    {
+        this.onEnumerateFiles?.Invoke(path);
+        return this.inner.EnumerateFiles(path, searchPattern, enumerationOptions);
+    }
+
+    private static MockFileSystem RequireFileSystem(MockFileSystem fileSystem)
+    {
+        ArgumentNullException.ThrowIfNull(fileSystem);
+        return fileSystem;
     }
 }

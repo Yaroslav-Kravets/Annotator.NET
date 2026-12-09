@@ -6,7 +6,6 @@
 
 namespace Annotator.NET.Tests;
 
-using System.Reflection;
 using Annotator.NET.Models;
 using Annotator.NET.Views;
 using Avalonia;
@@ -14,11 +13,6 @@ using Xunit;
 
 public class AnnotationCanvasBoxResizeTests
 {
-    private static readonly MethodInfo ApplyBoxCornerDrag = typeof(AnnotationCanvas).GetMethod(
-        "ApplyBoxCornerDrag",
-        BindingFlags.NonPublic | BindingFlags.Static)
-        ?? throw new InvalidOperationException("ApplyBoxCornerDrag not found.");
-
     [Fact]
     public void Corner_drag_on_tiny_box_at_origin_does_not_throw()
     {
@@ -26,7 +20,7 @@ public class AnnotationCanvasBoxResizeTests
         var box = CloneBox(start);
 
         var ex = Record.Exception(() =>
-            InvokeCornerDrag(box, start, corner: 0, norm: new Point(0.5, 0.5)));
+            AnnotationCanvas.ApplyBoxCornerDrag(box, start, corner: 0, norm: new Point(0.5, 0.5)));
 
         Assert.Null(ex);
         Assert.True(box.Width > 0);
@@ -42,16 +36,11 @@ public class AnnotationCanvasBoxResizeTests
         var box = CloneBox(start);
 
         var ex = Record.Exception(() =>
-            InvokeCornerDrag(box, start, corner: 2, norm: new Point(0.5, 0.8)));
+            AnnotationCanvas.ApplyBoxCornerDrag(box, start, corner: 2, norm: new Point(0.5, 0.8)));
 
         Assert.Null(ex);
         Assert.True(box.Width > 0);
         Assert.True(box.Height > 0);
-    }
-
-    private static void InvokeCornerDrag(NormalizedBox box, NormalizedBox start, int corner, Point norm)
-    {
-        ApplyBoxCornerDrag.Invoke(null, new object?[] { box, start, corner, norm });
     }
 
     private static NormalizedBox CloneBox(NormalizedBox source) =>

@@ -6,46 +6,38 @@
 
 namespace Annotator.NET.Tests;
 
-using System.Diagnostics.CodeAnalysis;
 using System.IO.Abstractions;
-using System.Reflection;
-using System.Runtime.ExceptionServices;
+using System.IO.Abstractions.TestingHelpers;
 
-[SuppressMessage("Performance", "CA1852:Seal internal types", Justification = "DispatchProxy generates a runtime subtype.")]
-internal class HookedPath : DispatchProxy
+internal sealed class HookedPath : MockPath
 {
-    private IPath inner = null!;
-    private Action<string>? onGetFullPath;
+    private readonly IPath inner;
+    private readonly Action<string>? onGetFullPath;
 
-    public static IPath Create(
-        IPath inner,
+    public HookedPath(
+        MockFileSystem fileSystem,
         Action<string>? onGetFullPath = null)
+        : base(RequireFileSystem(fileSystem))
     {
-        ArgumentNullException.ThrowIfNull(inner);
-        var proxy = Create<IPath, HookedPath>();
-        var instance = (HookedPath)(object)proxy;
-        instance.inner = inner;
-        instance.onGetFullPath = onGetFullPath;
-        return proxy;
+        this.inner = fileSystem.Path;
+        this.onGetFullPath = onGetFullPath;
     }
 
-    protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+    public override string GetFullPath(string path)
     {
-        ArgumentNullException.ThrowIfNull(targetMethod);
+        this.onGetFullPath?.Invoke(path);
+        return this.inner.GetFullPath(path);
+    }
 
-        if (targetMethod.Name == nameof(IPath.GetFullPath) && args is [string path, ..])
-        {
-            this.onGetFullPath?.Invoke(path);
-        }
+    public override string GetFullPath(string path, string basePath)
+    {
+        this.onGetFullPath?.Invoke(path);
+        return this.inner.GetFullPath(path, basePath);
+    }
 
-        try
-        {
-            return targetMethod.Invoke(this.inner, args);
-        }
-        catch (TargetInvocationException ex) when (ex.InnerException is not null)
-        {
-            ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
-            throw;
-        }
+    private static MockFileSystem RequireFileSystem(MockFileSystem fileSystem)
+    {
+        ArgumentNullException.ThrowIfNull(fileSystem);
+        return fileSystem;
     }
 }
