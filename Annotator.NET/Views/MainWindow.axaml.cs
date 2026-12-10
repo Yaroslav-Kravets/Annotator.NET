@@ -218,6 +218,12 @@ public partial class MainWindow : Window
             return true;
         }
 
+        if (e.Key == Key.OemPlus && e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift))
+        {
+            this.Canvas.ZoomIn();
+            return true;
+        }
+
         if (e.KeyModifiers != KeyModifiers.Control)
         {
             return false;
