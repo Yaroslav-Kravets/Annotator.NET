@@ -11,6 +11,7 @@ using Annotator.NET.Models;
 using Annotator.NET.Services;
 using Annotator.NET.ViewModels;
 using Annotator.NET.Views;
+using Avalonia.Controls;
 using Xunit;
 
 public class ValidationTests
@@ -496,7 +497,7 @@ public class ValidationTests
     public void Public_service_entry_points_validate_null_arguments()
     {
         Assert.Throws<ArgumentNullException>(() => new ProjectValidationException(null!));
-        Assert.Throws<ArgumentNullException>(() => new FileDialogService(null!));
+        Assert.Throws<ArgumentNullException>(() => new FileDialogService((TopLevel)null!));
         Assert.Throws<ArgumentNullException>(() => new AnnotationClassChangedEventArgs(null!, 0));
         Assert.Throws<ArgumentNullException>(() => new ImageRowViewModel(null!));
         Assert.Throws<ArgumentNullException>(() => FileFormat.EnsureExtension(null!, FileFormat.ProjectExtension));
