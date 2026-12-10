@@ -680,6 +680,159 @@ public class AnnotationCanvasLifecycleTests
         window.Close();
     }
 
+    [AvaloniaFact]
+    public void ResetZoom_releases_middle_button_pan_capture()
+    {
+        using var bitmap = DecodeTinyBitmap();
+        var (window, canvas) = ShowZoomedCanvas(bitmap);
+
+        window.MouseDown(new Point(100, 100), MouseButton.Middle);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(canvas.IsPanPointerCaptured);
+
+        canvas.ResetZoom();
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(canvas.IsPanPointerCaptured);
+
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void Image_change_releases_middle_button_pan_capture()
+    {
+        using var bitmap = DecodeTinyBitmap();
+        var (window, canvas) = ShowZoomedCanvas(bitmap);
+
+        window.MouseDown(new Point(100, 100), MouseButton.Middle);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(canvas.IsPanPointerCaptured);
+
+        canvas.Image = null;
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(canvas.IsPanPointerCaptured);
+
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void Detach_cancels_active_drag_and_releases_pointer_capture()
+    {
+        using var bitmap = DecodeTinyBitmap();
+        var box = new NormalizedBox { X = 0.2, Y = 0.2, Width = 0.3, Height = 0.3 };
+        var ann = new Annotation { Kind = AnnotationKind.Box, Box = box };
+        var canvas = new AnnotationCanvas
+        {
+            Width = 200,
+            Height = 200,
+            Image = bitmap,
+            Tool = EditorTool.Select,
+            Annotations = new ObservableCollection<Annotation> { ann },
+        };
+        var cancelled = 0;
+        canvas.AnnotationEditCancelled += (_, _) => cancelled++;
+
+        var window = new Window { Width = 200, Height = 200, Content = canvas };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+
+        window.MouseDown(new Point(70, 70), MouseButton.Left);
+        window.MouseMove(new Point(130, 130));
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.True(canvas.HasActiveDrag);
+        Assert.True(canvas.IsDragPointerCaptured);
+        Assert.NotEqual(0.2, box.X);
+
+        window.Content = null;
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.False(canvas.HasActiveDrag);
+        Assert.False(canvas.IsDragPointerCaptured);
+        Assert.Equal(1, cancelled);
+        Assert.Equal(0.2, box.X, 6);
+        Assert.Equal(0.2, box.Y, 6);
+        Assert.Equal(0.3, box.Width, 6);
+        Assert.Equal(0.3, box.Height, 6);
+
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void Middle_press_during_drag_does_not_start_pan()
+    {
+        using var bitmap = DecodeTinyBitmap();
+        var box = new NormalizedBox { X = 0.45, Y = 0.45, Width = 0.1, Height = 0.1 };
+        var ann = new Annotation { Kind = AnnotationKind.Box, Box = box };
+        var canvas = new AnnotationCanvas
+        {
+            Width = 200,
+            Height = 200,
+            Image = bitmap,
+            Tool = EditorTool.Select,
+            Annotations = new ObservableCollection<Annotation> { ann },
+        };
+        var window = new Window { Width = 200, Height = 200, Content = canvas };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        canvas.SetZoom(4);
+        Dispatcher.UIThread.RunJobs();
+
+        window.MouseDown(new Point(100, 100), MouseButton.Left);
+        window.MouseMove(new Point(120, 120));
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.True(canvas.HasActiveDrag);
+        Assert.True(canvas.IsDragPointerCaptured);
+        var movedX = box.X;
+
+        window.MouseDown(new Point(120, 120), MouseButton.Middle, RawInputModifiers.LeftMouseButton);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.True(canvas.HasActiveDrag);
+        Assert.True(canvas.IsDragPointerCaptured);
+        Assert.False(canvas.IsPanPointerCaptured);
+        Assert.Equal(movedX, box.X);
+
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void Left_press_during_pan_does_not_start_drag()
+    {
+        using var bitmap = DecodeTinyBitmap();
+        var (window, canvas) = ShowZoomedCanvas(bitmap);
+
+        window.MouseDown(new Point(100, 100), MouseButton.Middle);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(canvas.IsPanPointerCaptured);
+
+        window.MouseDown(new Point(120, 120), MouseButton.Left, RawInputModifiers.MiddleMouseButton);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.False(canvas.HasActiveDrag);
+        Assert.False(canvas.IsDragPointerCaptured);
+        Assert.True(canvas.IsPanPointerCaptured);
+
+        window.Close();
+    }
+
+    private static (Window Window, AnnotationCanvas Canvas) ShowZoomedCanvas(Bitmap bitmap)
+    {
+        var canvas = new AnnotationCanvas
+        {
+            Width = 200,
+            Height = 200,
+            Image = bitmap,
+            Tool = EditorTool.Box,
+        };
+        var window = new Window { Width = 200, Height = 200, Content = canvas };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        canvas.SetZoom(4);
+        Dispatcher.UIThread.RunJobs();
+        return (window, canvas);
+    }
+
     private static Bitmap DecodeTinyBitmap()
     {
         using var ms = new MemoryStream(TinyPng);

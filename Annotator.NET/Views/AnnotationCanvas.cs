@@ -93,6 +93,7 @@ public class AnnotationCanvas : Control
     private Point? panDragOrigin;
     private double panDragStartX;
     private double panDragStartY;
+    private IPointer? capturedPanPointer;
     private IPointer? capturedDragPointer;
     private INotifyCollectionChanged? watchedClasses;
     private INotifyCollectionChanged? watchedAnnotations;
@@ -141,12 +142,11 @@ public class AnnotationCanvas : Control
             (c, e) => c.WatchCollection(ref c.watchedAnnotations, e.NewValue));
         ImageProperty.Changed.AddClassHandler<AnnotationCanvas>((c, _) =>
         {
+            c.CancelPan();
             c.CancelActiveDrag();
             c.zoom = FitZoom;
             c.panX = 0;
             c.panY = 0;
-            c.panning = false;
-            c.panDragOrigin = null;
             c.InvalidateVisual();
             c.ViewTransformChanged?.Invoke(c, EventArgs.Empty);
         });
@@ -177,6 +177,12 @@ public class AnnotationCanvas : Control
         || this.geometryEditPending;
 
     internal bool IsMarchingAntsRunning => this.marchingAntsRunning;
+
+    internal bool IsPanPointerCaptured =>
+        this.capturedPanPointer is { } panPointer && panPointer.Captured == this;
+
+    internal bool IsDragPointerCaptured =>
+        this.capturedDragPointer is { } dragPointer && dragPointer.Captured == this;
 
     internal ContextMenu? ActiveClassMenu => this.activeClassMenu;
 
@@ -227,6 +233,7 @@ public class AnnotationCanvas : Control
 
     public void ResetZoom()
     {
+        this.CancelPan();
         if (Math.Abs(this.zoom - FitZoom) < 1e-6 && Math.Abs(this.panX) < 1e-6 && Math.Abs(this.panY) < 1e-6)
         {
             return;
@@ -237,8 +244,6 @@ public class AnnotationCanvas : Control
         this.zoom = FitZoom;
         this.panX = 0;
         this.panY = 0;
-        this.panning = false;
-        this.panDragOrigin = null;
         if (!hadRect)
         {
             this.InvalidateVisual();
@@ -263,6 +268,8 @@ public class AnnotationCanvas : Control
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         this.isAttachedToVisualTree = false;
+        this.CancelPan();
+        this.CancelActiveDrag();
         this.StopAndReleaseMarchingAnts();
         this.WatchCollection(ref this.watchedClasses, null);
         this.WatchCollection(ref this.watchedAnnotations, null);
@@ -293,16 +300,21 @@ public class AnnotationCanvas : Control
         var props = e.GetCurrentPoint(this).Properties;
         if (props.IsMiddleButtonPressed)
         {
-            if (this.TryEnsureImageRect() && this.HasScrollableOverflow())
+            if (!this.HasActiveDrag
+                && !this.panning
+                && this.TryEnsureImageRect()
+                && this.HasScrollableOverflow())
             {
-                this.panning = true;
-                this.panDragOrigin = p;
-                this.panDragStartX = this.panX;
-                this.panDragStartY = this.panY;
-                e.Pointer.Capture(this);
+                this.BeginPan(e.Pointer, p);
                 e.Handled = true;
             }
 
+            return;
+        }
+
+        if (this.panning)
+        {
+            e.Handled = true;
             return;
         }
 
@@ -521,7 +533,7 @@ public class AnnotationCanvas : Control
         base.OnPointerReleased(e);
         if (this.panning && e.InitialPressMouseButton == MouseButton.Middle)
         {
-            this.EndPan(e.Pointer);
+            this.CancelPan();
             return;
         }
 
@@ -580,8 +592,7 @@ public class AnnotationCanvas : Control
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
     {
         base.OnPointerCaptureLost(e);
-        this.panning = false;
-        this.panDragOrigin = null;
+        this.CancelPan();
         this.CancelActiveDrag(releaseCapture: false);
     }
 
@@ -1519,11 +1530,26 @@ public class AnnotationCanvas : Control
         return new Point(newRect.X + (nx * newRect.Width), newRect.Y + (ny * newRect.Height));
     }
 
-    private void EndPan(IPointer pointer)
+    private void BeginPan(IPointer pointer, Point origin)
+    {
+        this.panning = true;
+        this.panDragOrigin = origin;
+        this.panDragStartX = this.panX;
+        this.panDragStartY = this.panY;
+        this.capturedPanPointer = pointer;
+        pointer.Capture(this);
+    }
+
+    private void CancelPan()
     {
         this.panning = false;
         this.panDragOrigin = null;
-        pointer.Capture(null);
+        var pointer = this.capturedPanPointer;
+        this.capturedPanPointer = null;
+        if (pointer is not null && pointer.Captured == this)
+        {
+            pointer.Capture(null);
+        }
     }
 
     private void SetOffset(bool horizontal, double scroll)
