@@ -35,7 +35,7 @@ public class MainWindowClosingTests
         var releaseWrite = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var hookedFileSystem = new HookedFileSystem(
             fs,
-            onWriteAllText: _ =>
+            onFileStreamNew: _ =>
             {
                 enteredWrite.TrySetResult();
                 releaseWrite.Task.GetAwaiter().GetResult();

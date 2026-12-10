@@ -21,7 +21,8 @@ internal sealed class HookedFileSystem : IFileSystem
         Action<string>? onEnumerateFiles = null,
         Action<string>? onGetFullPath = null,
         Action<string, string>? onMove = null,
-        Action<string>? onExists = null)
+        Action<string>? onExists = null,
+        Action<string>? onFileStreamNew = null)
     {
         ArgumentNullException.ThrowIfNull(inner);
         this.inner = inner;
@@ -39,6 +40,9 @@ internal sealed class HookedFileSystem : IFileSystem
         this.Path = onGetFullPath is null
             ? inner.Path
             : new HookedPath(inner, onGetFullPath);
+        this.FileStream = onFileStreamNew is null
+            ? inner.FileStream
+            : new HookedFileStreamFactory(inner.FileStream, onFileStreamNew);
     }
 
     public IFile File { get; }
@@ -57,5 +61,5 @@ internal sealed class HookedFileSystem : IFileSystem
 
     public IFileSystemWatcherFactory FileSystemWatcher => this.inner.FileSystemWatcher;
 
-    public IFileStreamFactory FileStream => this.inner.FileStream;
+    public IFileStreamFactory FileStream { get; }
 }

@@ -160,9 +160,9 @@ public class AsyncFileOperationsTests
                     }
                 }
             },
-            onWriteAllText: p =>
+            onFileStreamNew: p =>
             {
-                if (p.Contains("sample.annotator.json", StringComparison.Ordinal))
+                if (p.EndsWith(".tmp", StringComparison.Ordinal))
                 {
                     lock (writeThreadIds)
                     {

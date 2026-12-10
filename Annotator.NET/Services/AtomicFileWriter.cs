@@ -7,9 +7,12 @@
 namespace Annotator.NET.Services;
 
 using System.IO.Abstractions;
+using System.Text;
 
 internal static class AtomicFileWriter
 {
+    private static readonly Encoding Utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+
     public static void WriteAllTextAtomic(
         IFileSystem fileSystem,
         string path,
@@ -23,8 +26,7 @@ internal static class AtomicFileWriter
         cancellationToken.ThrowIfCancellationRequested();
 
         var directory = fileSystem.Path.GetDirectoryName(path);
-        var fileName = fileSystem.Path.GetFileName(path);
-        var tempName = $".{fileName}.{Guid.NewGuid():N}.tmp";
+        var tempName = $".annotator.{Guid.NewGuid():N}.tmp";
         var tempPath = string.IsNullOrEmpty(directory)
             ? tempName
             : fileSystem.Path.Combine(directory, tempName);
@@ -32,7 +34,17 @@ internal static class AtomicFileWriter
         var moved = false;
         try
         {
-            fileSystem.File.WriteAllText(tempPath, content);
+            using (var stream = fileSystem.FileStream.New(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                using (var writer = new StreamWriter(stream, Utf8NoBom, leaveOpen: true))
+                {
+                    writer.Write(content);
+                    writer.Flush();
+                }
+
+                stream.Flush(flushToDisk: true);
+            }
+
             cancellationToken.ThrowIfCancellationRequested();
             fileSystem.File.Move(tempPath, path, overwrite: true);
             moved = true;

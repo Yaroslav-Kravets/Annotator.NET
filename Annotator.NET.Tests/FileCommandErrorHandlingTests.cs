@@ -433,7 +433,7 @@ public class FileCommandErrorHandlingTests
         string? observedMoveDst = null;
         var hookedFileSystem = new HookedFileSystem(
             fs,
-            onWriteAllText: p => observedWritePath = p,
+            onFileStreamNew: p => observedWritePath = p,
             onMove: (src, dst) =>
             {
                 observedMoveSrc = src;
@@ -447,6 +447,7 @@ public class FileCommandErrorHandlingTests
         ProjectStore.Save(hookedFileSystem, project, projectPath);
 
         Assert.NotNull(observedWritePath);
+        AssertShortAtomicTempName(observedWritePath, fs.Path.GetFileName(projectPath));
         Assert.NotEqual(projectPath, observedWritePath);
         Assert.Equal(fs.Path.GetDirectoryName(projectPath), fs.Path.GetDirectoryName(observedWritePath));
         Assert.Equal(observedWritePath, observedMoveSrc);
@@ -457,7 +458,7 @@ public class FileCommandErrorHandlingTests
         var savedBeforeFailure = fs.File.ReadAllText(projectPath);
         var failingFileSystem = new HookedFileSystem(
             fs,
-            onWriteAllText: p =>
+            onFileStreamNew: p =>
             {
                 fs.File.WriteAllText(p, "partial");
                 throw new IOException("Disk full");
@@ -481,7 +482,7 @@ public class FileCommandErrorHandlingTests
         string? observedWritePath = null;
         var hookedFileSystem = new HookedFileSystem(
             fs,
-            onWriteAllText: p => observedWritePath = p,
+            onFileStreamNew: p => observedWritePath = p,
             onMove: (_, _) => throw new IOException("Target locked"));
 
         var updated = new[] { new LabelClass { Id = 0, Name = "updated", ColorArgb = "#FF4FC3F7" } };
@@ -489,6 +490,7 @@ public class FileCommandErrorHandlingTests
 
         Assert.Equal("Target locked", ex.Message);
         Assert.NotNull(observedWritePath);
+        AssertShortAtomicTempName(observedWritePath, fs.Path.GetFileName(classesPath));
         Assert.NotEqual(classesPath, observedWritePath);
         Assert.Equal(fs.Path.GetDirectoryName(classesPath), fs.Path.GetDirectoryName(observedWritePath));
         Assert.False(fs.File.Exists(observedWritePath));
@@ -513,7 +515,7 @@ public class FileCommandErrorHandlingTests
         string? observedWritePath = null;
         var hookedFileSystem = new HookedFileSystem(
             fs,
-            onWriteAllText: p =>
+            onFileStreamNew: p =>
             {
                 observedWritePath = p;
                 cts.Cancel();
@@ -526,6 +528,7 @@ public class FileCommandErrorHandlingTests
 
         Assert.Throws<OperationCanceledException>(() => ProjectStore.Save(hookedFileSystem, project, projectPath, cts.Token));
         Assert.NotNull(observedWritePath);
+        AssertShortAtomicTempName(observedWritePath, fs.Path.GetFileName(projectPath));
         Assert.False(fs.File.Exists(observedWritePath));
         Assert.Equal(originalJson, fs.File.ReadAllText(projectPath));
         Assert.Single(fs.Directory.GetFiles(fs.Path.GetDirectoryName(projectPath)!));
@@ -575,6 +578,13 @@ public class FileCommandErrorHandlingTests
             e => e.Contains("missing polygonPoints array", StringComparison.Ordinal));
         Assert.Equal("Load project failed", vm.StatusText);
         Assert.Empty(vm.ImageRows);
+    }
+
+    private static void AssertShortAtomicTempName(string tempPath, string targetFileName)
+    {
+        var tempName = Path.GetFileName(tempPath);
+        Assert.Matches(@"^\.annotator\.[0-9a-f]{32}\.tmp$", tempName);
+        Assert.DoesNotContain(targetFileName, tempName, StringComparison.Ordinal);
     }
 
     private static Exception CreateException(Type exceptionType, string message) =>
