@@ -22,15 +22,19 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private readonly IFileSystem fileSystem;
     private readonly ProjectHistory history;
+    private readonly SemaphoreSlim imageLoadGate = new(1, 1);
     private IFileDialogService? dialogs;
     private IUserInteractionService? ui;
     private string? loadedBitmapPath;
     private string? loadingBitmapPath;
+    private string? loadingStatusText;
     private string? imageLoadError;
     private PendingImageEdit? pendingImageEdit;
     private ProjectSnapshot? pendingFullBeforeEdit;
     private CancellationTokenSource? busyCts;
     private CancellationTokenSource? imageLoadCts;
+    private CancellationTokenSource? imageLoadCtsCanceling;
+    private CancellationTokenSource? imageLoadCtsDisposeAfterCancel;
     private CancellationTokenSource? missingCheckCts;
     private long imageLoadVersion;
     private Task currentImageLoadTask = Task.CompletedTask;
@@ -151,15 +155,16 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
+        this.disposed = true;
+
         if (disposing)
         {
             this.CancelPendingImageLoad();
             this.CancelMissingCheck();
             this.busyCts?.Cancel();
             this.ClearCurrentBitmap();
+            this.imageLoadGate.Dispose();
         }
-
-        this.disposed = true;
     }
 
     internal ProjectHistory History => this.history;
@@ -1495,6 +1500,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void StartLoadCurrentImage()
     {
+        if (this.disposed)
+        {
+            return;
+        }
+
         var path = this.SelectedRow?.Item.AbsolutePath;
         if (this.CurrentBitmap is not null
             && path is not null
@@ -1523,19 +1533,26 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         var version = ++this.imageLoadVersion;
         var cts = new CancellationTokenSource();
-        this.imageLoadCts = cts;
+        this.imageLoadGate.Wait();
+        try
+        {
+            this.imageLoadCts = cts;
+        }
+        finally
+        {
+            this.imageLoadGate.Release();
+        }
+
         this.loadingBitmapPath = path;
         this.IsLoadingImage = true;
         this.UpdateStatus();
-        var loadingStatus = this.StatusText;
-        this.currentImageLoadTask = this.LoadCurrentImageCoreAsync(path, version, cts, loadingStatus);
+        this.currentImageLoadTask = this.LoadCurrentImageCoreAsync(path, version, cts);
     }
 
     private async Task LoadCurrentImageCoreAsync(
         string path,
         long version,
-        CancellationTokenSource cts,
-        string loadingStatus)
+        CancellationTokenSource cts)
     {
         var fs = this.fileSystem;
         var fileName = fs.Path.GetFileName(path);
@@ -1545,9 +1562,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             try
             {
+                var token = cts.Token;
                 outcome = await Task.Run(
-                    () => TryLoadBitmap(fs, path, fileName, decodeBitmap, cts.Token),
-                    cts.Token);
+                    () => TryLoadBitmap(fs, path, fileName, decodeBitmap, token),
+                    token);
             }
             catch (OperationCanceledException)
             {
@@ -1560,12 +1578,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
         finally
         {
-            if (ReferenceEquals(this.imageLoadCts, cts))
-            {
-                this.imageLoadCts = null;
-            }
-
-            cts.Dispose();
+            await this.FinishImageLoadCtsAsync(cts);
 
             if (!this.disposed && version == this.imageLoadVersion)
             {
@@ -1595,7 +1608,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
             this.CurrentBitmap = outcome.Bitmap;
             this.loadedBitmapPath = path;
             this.HasCurrentImage = true;
-            if (string.Equals(this.StatusText, loadingStatus, StringComparison.Ordinal))
+            if (this.loadingStatusText is not null
+                && string.Equals(this.StatusText, this.loadingStatusText, StringComparison.Ordinal))
             {
                 this.UpdateStatus();
             }
@@ -1655,14 +1669,95 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    private async Task FinishImageLoadCtsAsync(CancellationTokenSource cts)
+    {
+        try
+        {
+            await this.imageLoadGate.WaitAsync();
+        }
+        catch (ObjectDisposedException)
+        {
+            cts.Dispose();
+            return;
+        }
+
+        try
+        {
+            if (ReferenceEquals(this.imageLoadCts, cts))
+            {
+                this.imageLoadCts = null;
+            }
+
+            if (ReferenceEquals(this.imageLoadCtsCanceling, cts))
+            {
+                this.imageLoadCtsDisposeAfterCancel = cts;
+            }
+            else
+            {
+                cts.Dispose();
+            }
+        }
+        finally
+        {
+            this.imageLoadGate.Release();
+        }
+    }
+
     private void CancelPendingImageLoad()
     {
         this.imageLoadVersion++;
         this.loadingBitmapPath = null;
         this.IsLoadingImage = false;
-        var cts = this.imageLoadCts;
-        this.imageLoadCts = null;
-        cts?.Cancel();
+
+        this.imageLoadGate.Wait();
+        CancellationTokenSource? cts;
+        try
+        {
+            cts = this.imageLoadCts;
+            this.imageLoadCts = null;
+            if (cts is not null)
+            {
+                this.imageLoadCtsCanceling = cts;
+            }
+        }
+        finally
+        {
+            this.imageLoadGate.Release();
+        }
+
+        if (cts is null)
+        {
+            return;
+        }
+
+        // Completion may run inline and take the gate. Dispose waits until Cancel returns.
+        try
+        {
+            cts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // The load completion disposed the source after it won the gate.
+        }
+        finally
+        {
+            this.imageLoadGate.Wait();
+            try
+            {
+                if (ReferenceEquals(this.imageLoadCtsCanceling, cts))
+                {
+                    this.imageLoadCtsCanceling = null;
+                }
+
+                var deferred = this.imageLoadCtsDisposeAfterCancel;
+                this.imageLoadCtsDisposeAfterCancel = null;
+                deferred?.Dispose();
+            }
+            finally
+            {
+                this.imageLoadGate.Release();
+            }
+        }
     }
 
     private void ClearCurrentBitmap()
@@ -1696,6 +1791,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (this.ImageRows.Count == 0)
         {
             this.imageLoadError = null;
+            this.loadingStatusText = null;
             this.StatusText = "No images loaded";
             return;
         }
@@ -1705,9 +1801,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             var loadingName = this.fileSystem.Path.GetFileName(this.loadingBitmapPath);
             this.StatusText = $"{idx} / {this.ImageRows.Count} — Loading {loadingName}...";
+            this.loadingStatusText = this.StatusText;
             return;
         }
 
+        this.loadingStatusText = null;
         this.StatusText = this.imageLoadError is null
             ? $"{idx} / {this.ImageRows.Count}"
             : $"{idx} / {this.ImageRows.Count} — {this.imageLoadError}";
@@ -1733,14 +1831,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private Task StartCheckMissingRows(IReadOnlyList<ImageRowViewModel> rows, bool cancelPrevious)
     {
-        if (this.disposed || rows.Count == 0)
-        {
-            return Task.CompletedTask;
-        }
-
         if (cancelPrevious)
         {
             this.CancelMissingCheck();
+        }
+
+        if (this.disposed || rows.Count == 0)
+        {
+            return Task.CompletedTask;
         }
 
         this.missingCheckCts ??= new CancellationTokenSource();
@@ -1758,17 +1856,24 @@ public partial class MainViewModel : ObservableObject, IDisposable
         IReadOnlyList<ImageRowViewModel> rows,
         CancellationToken cancellationToken)
     {
+        var snapshots = new (ImageRowViewModel Row, string Path)[rows.Count];
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var row = rows[i];
+            snapshots[i] = (row, row.Item.AbsolutePath);
+        }
+
         List<(ImageRowViewModel Row, bool Missing)> results;
         try
         {
             results = await Task.Run(
                 () =>
                 {
-                    var list = new List<(ImageRowViewModel Row, bool Missing)>(rows.Count);
-                    foreach (var row in rows)
+                    var list = new List<(ImageRowViewModel Row, bool Missing)>(snapshots.Length);
+                    foreach (var (row, path) in snapshots)
                     {
                         cancellationToken.ThrowIfCancellationRequested();
-                        list.Add((row, !fs.File.Exists(row.Item.AbsolutePath)));
+                        list.Add((row, !fs.File.Exists(path)));
                     }
 
                     return list;

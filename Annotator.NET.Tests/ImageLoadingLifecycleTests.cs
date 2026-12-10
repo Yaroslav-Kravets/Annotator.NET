@@ -317,6 +317,154 @@ public class ImageLoadingLifecycleTests
         Assert.Equal(string.Empty, vm.ImageRows[1].StatusPrefix);
     }
 
+    [AvaloniaFact]
+    public async Task LoadCurrentImage_refreshes_status_when_row_count_changes_during_load()
+    {
+        using var scope = new TestFileSystemScope();
+        var fs = scope.FileSystem;
+        var imageA = InMemoryFileSystem.PreparePath(fs, "A.png");
+        var imageB = InMemoryFileSystem.PreparePath(fs, "B.png");
+        var aBytes = TinyPng.Concat(new byte[] { 1 }).ToArray();
+        var bBytes = TinyPng.Concat(new byte[] { 2 }).ToArray();
+        fs.File.WriteAllBytes(imageA, aBytes);
+        fs.File.WriteAllBytes(imageB, bBytes);
+
+        var decodeAStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseDecodeA = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gateDecodeA = false;
+
+        using var vm = new MainViewModel(fs);
+        var defaultDecode = vm.DecodeBitmap;
+        vm.DecodeBitmap = stream =>
+        {
+            using var probe = new MemoryStream();
+            stream.CopyTo(probe);
+            var bytes = probe.ToArray();
+            var isA = bytes.AsSpan().SequenceEqual(aBytes);
+            probe.Position = 0;
+            if (isA && gateDecodeA)
+            {
+                decodeAStarted.TrySetResult();
+                releaseDecodeA.Task.GetAwaiter().GetResult();
+            }
+
+            return defaultDecode(probe);
+        };
+
+        vm.AddImages([imageA]);
+        await vm.WaitForImageLoadAsync();
+        vm.AddImages([imageB]);
+        await vm.WaitForImageLoadAsync();
+
+        gateDecodeA = true;
+        vm.SelectedRow = vm.ImageRows[1];
+        await vm.WaitForImageLoadAsync();
+        vm.SelectedRow = vm.ImageRows[0];
+        await decodeAStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.True(vm.IsLoadingImage);
+        Assert.Equal("1 / 2 — Loading A.png...", vm.StatusText);
+
+        vm.UndoCommand.Execute(null);
+
+        Assert.Single(vm.ImageRows);
+        Assert.Equal(imageA, vm.SelectedRow?.Item.AbsolutePath);
+        Assert.Equal("1 / 1 — Loading A.png...", vm.StatusText);
+
+        releaseDecodeA.TrySetResult();
+        await vm.WaitForImageLoadAsync();
+
+        Assert.False(vm.IsLoadingImage);
+        Assert.NotNull(vm.CurrentBitmap);
+        Assert.Equal("1 / 1", vm.StatusText);
+    }
+
+    [AvaloniaFact]
+    public async Task Dispose_during_image_load_does_not_start_another_load()
+    {
+        using var scope = new TestFileSystemScope();
+        var path = InMemoryFileSystem.PreparePath(scope.FileSystem, "A.png");
+        scope.FileSystem.File.WriteAllBytes(path, TinyPng);
+
+        var decodeStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseDecode = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        using var vm = new MainViewModel(scope.FileSystem);
+        var defaultDecode = vm.DecodeBitmap;
+        vm.DecodeBitmap = stream =>
+        {
+            decodeStarted.TrySetResult();
+            releaseDecode.Task.GetAwaiter().GetResult();
+            return defaultDecode(stream);
+        };
+
+        vm.AddImages([path]);
+        await decodeStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(vm.IsLoadingImage);
+
+        var row = vm.ImageRows[0];
+        var loadTask = vm.WaitForImageLoadAsync();
+        vm.Dispose();
+        releaseDecode.TrySetResult();
+        await loadTask;
+
+        Assert.False(vm.IsLoadingImage);
+        Assert.Null(vm.CurrentBitmap);
+
+        vm.SelectedRow = null;
+        vm.SelectedRow = row;
+
+        Assert.False(vm.IsLoadingImage);
+        Assert.Null(vm.CurrentBitmap);
+        Assert.Equal(row, vm.SelectedRow);
+    }
+
+    [AvaloniaFact]
+    public async Task Clearing_project_cancels_in_flight_missing_check()
+    {
+        using var scope = new TestFileSystemScope();
+        var path = InMemoryFileSystem.PreparePath(scope.FileSystem, "A.png");
+        scope.FileSystem.File.WriteAllBytes(path, TinyPng);
+
+        var existsEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseExists = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var blockExists = false;
+        var hooked = new HookedFileSystem(
+            scope.FileSystem,
+            onExists: _ =>
+            {
+                if (!blockExists)
+                {
+                    return;
+                }
+
+                blockExists = false;
+                existsEntered.TrySetResult();
+                releaseExists.Task.GetAwaiter().GetResult();
+            });
+
+        using var vm = new MainViewModel(hooked);
+        vm.AddImages([path]);
+        await vm.WaitForImageLoadAsync();
+        await vm.WaitForMissingCheckAsync();
+
+        var row = vm.ImageRows[0];
+        Assert.False(row.Missing);
+
+        scope.FileSystem.File.Delete(path);
+        blockExists = true;
+        var refresh = vm.RefreshMissingAsync();
+        await existsEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        vm.UndoCommand.Execute(null);
+        Assert.Empty(vm.ImageRows);
+
+        releaseExists.TrySetResult();
+        await refresh;
+
+        Assert.False(row.Missing);
+    }
+
     private static void AssertDisposed(Bitmap bitmap)
     {
         try
