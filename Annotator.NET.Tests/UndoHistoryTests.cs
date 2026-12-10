@@ -110,6 +110,64 @@ public class UndoHistoryTests
         Assert.True(history.IsProjectDirty);
     }
 
+    [Fact]
+    public void EndBatch_unwinds_depth_when_suppressed_and_ignores_unmatched_end()
+    {
+        var project = new AnnotationProject();
+        var history = new ProjectHistory(project);
+
+        history.IsSuppressed = true;
+        Assert.False(history.EndBatch(project));
+        history.IsSuppressed = false;
+
+        history.BeginBatch();
+        project.Classes.Add(new LabelClass { Id = 0, Name = "cat", ColorArgb = "#FF4FC3F7" });
+        history.IsSuppressed = true;
+        Assert.False(history.EndBatch(project));
+        history.IsSuppressed = false;
+        Assert.False(history.CanUndo);
+
+        history.BeginBatch();
+        project.Classes.Add(new LabelClass { Id = 1, Name = "dog", ColorArgb = "#FFFF8A65" });
+        Assert.True(history.EndBatch(project));
+        Assert.True(history.CanUndo);
+        Assert.False(history.CanRedo);
+    }
+
+    [Fact]
+    public void Undo_keeps_dirty_when_clean_step_is_rewritten_with_different_content()
+    {
+        var clean = new AnnotationProject
+        {
+            Classes = [new LabelClass { Id = 0, Name = "cat", ColorArgb = "#FF4FC3F7" }],
+        };
+
+        var divergedHistory = new ProjectHistory(ProjectStore.Clone(clean));
+        divergedHistory.MarkProjectClean();
+        var divergedBefore = ProjectStore.Clone(clean);
+        divergedBefore.Classes[0].Name = "kitty";
+        var divergedAfter = ProjectStore.Clone(divergedBefore);
+        divergedAfter.Classes[0].Name = "kitten";
+        divergedHistory.CommitBeforeAndAfter(divergedBefore, divergedAfter);
+
+        var undoneDiverged = divergedHistory.TryUndo();
+        Assert.NotNull(undoneDiverged);
+        Assert.Equal("kitty", undoneDiverged.Value.Project.Classes[0].Name);
+        Assert.True(divergedHistory.IsProjectDirty);
+
+        var matchingHistory = new ProjectHistory(ProjectStore.Clone(clean));
+        matchingHistory.MarkProjectClean();
+        var matchingBefore = ProjectStore.Clone(clean);
+        var matchingAfter = ProjectStore.Clone(clean);
+        matchingAfter.Classes[0].Name = "kitten";
+        matchingHistory.CommitBeforeAndAfter(matchingBefore, matchingAfter);
+
+        var undoneMatching = matchingHistory.TryUndo();
+        Assert.NotNull(undoneMatching);
+        Assert.Equal("cat", undoneMatching.Value.Project.Classes[0].Name);
+        Assert.False(matchingHistory.IsProjectDirty);
+    }
+
     [AvaloniaFact]
     public async Task Undo_restores_annotation_and_geometry()
     {

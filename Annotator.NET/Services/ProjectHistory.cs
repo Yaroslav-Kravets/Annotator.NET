@@ -57,13 +57,13 @@ public sealed class ProjectHistory
     public bool EndBatch(AnnotationProject current)
     {
         ArgumentNullException.ThrowIfNull(current);
-        if (this.IsSuppressed || this.depth == 0)
+        if (this.depth == 0)
         {
             return false;
         }
 
         this.depth--;
-        if (this.depth > 0)
+        if (this.IsSuppressed || this.depth > 0)
         {
             return false;
         }
@@ -257,7 +257,10 @@ public sealed class ProjectHistory
     {
         var current = this.steps[this.index];
         this.TruncateRedo();
-        this.steps[this.index] = current with { Snapshot = beforeSnapshot };
+        var beforeStep = current.Snapshot.ContentEquals(beforeSnapshot)
+            ? current with { Snapshot = beforeSnapshot }
+            : current with { Id = this.nextStepId++, Snapshot = beforeSnapshot };
+        this.steps[this.index] = beforeStep;
         this.steps.Add(new HistoryStep(this.nextStepId++, afterSnapshot, current.FileEpoch));
         this.index++;
         this.Trim();
