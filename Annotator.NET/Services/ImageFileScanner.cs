@@ -50,13 +50,21 @@ public static class ImageFileScanner
             yield break;
         }
 
+        var files = new List<string>();
         foreach (var file in fileSystem.Directory.EnumerateFiles(folderPath))
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (Extensions.Contains(fileSystem.Path.GetExtension(file)))
             {
-                yield return fileSystem.Path.GetFullPath(file);
+                files.Add(fileSystem.Path.GetFullPath(file));
             }
+        }
+
+        foreach (var file in files
+            .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(p => p, StringComparer.Ordinal))
+        {
+            yield return file;
         }
     }
 
