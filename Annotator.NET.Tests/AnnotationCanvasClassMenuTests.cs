@@ -200,6 +200,243 @@ public class AnnotationCanvasClassMenuTests
         window.Close();
     }
 
+    [AvaloniaFact]
+    public void Polygon_closed_by_clicking_first_vertex_defers_class_menu_until_release_and_allows_next_polygon()
+    {
+        using var bitmap = DecodeTinyBitmap();
+        var (window, canvas, created) = ShowPolygonCanvas(bitmap);
+
+        PlacePolygonVertices(window, new Point(50, 50), new Point(150, 50), new Point(100, 150));
+        Assert.True(canvas.HasOpenPolygon);
+        Assert.Empty(created);
+
+        window.MouseDown(new Point(50, 50), MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Single(created);
+        Assert.False(canvas.HasOpenPolygon);
+        Assert.Null(canvas.ActiveClassMenu);
+        Assert.True(canvas.IsDragPointerCaptured);
+
+        window.MouseUp(new Point(50, 50), MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.False(canvas.IsDragPointerCaptured);
+        var menu = canvas.ActiveClassMenu;
+        Assert.NotNull(menu);
+        Assert.True(menu!.IsOpen);
+
+        menu.Close();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Null(canvas.ActiveClassMenu);
+
+        window.MouseDown(new Point(70, 70), MouseButton.Left);
+        window.MouseUp(new Point(70, 70), MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.True(canvas.HasOpenPolygon);
+
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void Polygon_closed_by_double_click_defers_class_menu_until_release_and_allows_next_polygon()
+    {
+        using var bitmap = DecodeTinyBitmap();
+        var (window, canvas, created) = ShowPolygonCanvas(bitmap);
+
+        PlacePolygonVertices(window, new Point(50, 50), new Point(150, 50));
+        window.MouseDown(new Point(100, 150), MouseButton.Left);
+        window.MouseUp(new Point(100, 150), MouseButton.Left);
+        window.MouseDown(new Point(100, 150), MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Single(created);
+        Assert.False(canvas.HasOpenPolygon);
+        Assert.Null(canvas.ActiveClassMenu);
+        Assert.True(canvas.IsDragPointerCaptured);
+
+        window.MouseUp(new Point(100, 150), MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.False(canvas.IsDragPointerCaptured);
+        var menu = canvas.ActiveClassMenu;
+        Assert.NotNull(menu);
+        Assert.True(menu!.IsOpen);
+
+        menu.Close();
+        Dispatcher.UIThread.RunJobs();
+
+        window.MouseDown(new Point(70, 70), MouseButton.Left);
+        window.MouseUp(new Point(70, 70), MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.True(canvas.HasOpenPolygon);
+
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void Polygon_closed_by_enter_opens_class_menu_immediately()
+    {
+        using var bitmap = DecodeTinyBitmap();
+        var (window, canvas, created) = ShowPolygonCanvas(bitmap);
+
+        PlacePolygonVertices(window, new Point(50, 50), new Point(150, 50), new Point(100, 150));
+
+        window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Single(created);
+        Assert.False(canvas.HasOpenPolygon);
+        Assert.NotNull(canvas.ActiveClassMenu);
+        Assert.True(canvas.ActiveClassMenu!.IsOpen);
+
+        canvas.ActiveClassMenu.Close();
+        Dispatcher.UIThread.RunJobs();
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void Polygon_closed_by_pointer_released_outside_canvas_opens_menu_and_clears_suppression()
+    {
+        using var bitmap = DecodeTinyBitmap();
+        var (window, canvas, created) = ShowPolygonCanvas(bitmap);
+
+        PlacePolygonVertices(window, new Point(50, 50), new Point(150, 50), new Point(100, 150));
+
+        window.MouseDown(new Point(50, 50), MouseButton.Left);
+        window.MouseMove(new Point(-20, -20));
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Single(created);
+        Assert.Null(canvas.ActiveClassMenu);
+        Assert.True(canvas.IsDragPointerCaptured);
+
+        window.MouseUp(new Point(-20, -20), MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.False(canvas.IsDragPointerCaptured);
+        var menu = canvas.ActiveClassMenu;
+        Assert.NotNull(menu);
+        Assert.True(menu!.IsOpen);
+
+        menu.Close();
+        Dispatcher.UIThread.RunJobs();
+
+        window.MouseDown(new Point(70, 70), MouseButton.Left);
+        window.MouseUp(new Point(70, 70), MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.True(canvas.HasOpenPolygon);
+
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void Polygon_pointer_close_interrupted_before_release_resets_suppression_and_cancels_deferred_menu()
+    {
+        using var bitmap = DecodeTinyBitmap();
+        var (window, canvas, created) = ShowPolygonCanvas(bitmap);
+
+        // 1. Interrupted by CancelActiveDrag() before release.
+        PlacePolygonVertices(window, new Point(50, 50), new Point(150, 50), new Point(100, 150));
+        window.MouseDown(new Point(50, 50), MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Single(created);
+        Assert.True(canvas.IsDragPointerCaptured);
+
+        canvas.CancelActiveDrag();
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(canvas.IsDragPointerCaptured);
+        Assert.Null(canvas.ActiveClassMenu);
+
+        window.MouseDown(new Point(70, 70), MouseButton.Left);
+        window.MouseUp(new Point(70, 70), MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(canvas.HasOpenPolygon);
+        Assert.Null(canvas.ActiveClassMenu);
+
+        // 2. Interrupted by ToolProperty.Changed before release.
+        window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        Dispatcher.UIThread.RunJobs();
+        PlacePolygonVertices(window, new Point(50, 50), new Point(150, 50), new Point(100, 150));
+        window.MouseDown(new Point(50, 50), MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(2, created.Count);
+        Assert.True(canvas.IsDragPointerCaptured);
+
+        canvas.Tool = EditorTool.Select;
+        canvas.Tool = EditorTool.Polygon;
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(canvas.IsDragPointerCaptured);
+        Assert.Null(canvas.ActiveClassMenu);
+
+        window.MouseDown(new Point(70, 70), MouseButton.Left);
+        window.MouseUp(new Point(70, 70), MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(canvas.HasOpenPolygon);
+        Assert.Null(canvas.ActiveClassMenu);
+
+        // 3. Interrupted by OnPointerCaptureLost before release.
+        window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        Dispatcher.UIThread.RunJobs();
+        PlacePolygonVertices(window, new Point(50, 50), new Point(150, 50), new Point(100, 150));
+        window.MouseDown(new Point(50, 50), MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(3, created.Count);
+        Assert.True(canvas.IsDragPointerCaptured);
+
+        canvas.RaiseEvent(new PointerCaptureLostEventArgs(
+            canvas,
+            new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, isPrimary: true)));
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(canvas.IsDragPointerCaptured);
+        Assert.Null(canvas.ActiveClassMenu);
+
+        window.MouseDown(new Point(70, 70), MouseButton.Left);
+        window.MouseUp(new Point(70, 70), MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(canvas.HasOpenPolygon);
+        Assert.Null(canvas.ActiveClassMenu);
+
+        window.Close();
+    }
+
+    private static (Window Window, AnnotationCanvas Canvas, List<Annotation> Created) ShowPolygonCanvas(Bitmap bitmap)
+    {
+        var created = new List<Annotation>();
+        var canvas = new AnnotationCanvas
+        {
+            Width = 200,
+            Height = 200,
+            Image = bitmap,
+            Tool = EditorTool.Polygon,
+            Annotations = new ObservableCollection<Annotation>(),
+            LabelClasses = new ObservableCollection<LabelClass>
+            {
+                new() { Id = 0, Name = "cat", ColorArgb = "#FF4FC3F7" },
+                new() { Id = 1, Name = "dog", ColorArgb = "#FF81C784" },
+            },
+        };
+        canvas.AnnotationCreated += (_, ann) => created.Add(ann);
+        var window = new Window { Width = 200, Height = 200, Content = canvas };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        return (window, canvas, created);
+    }
+
+    private static void PlacePolygonVertices(Window window, params Point[] points)
+    {
+        foreach (var pt in points)
+        {
+            window.MouseDown(pt, MouseButton.Left);
+            window.MouseUp(pt, MouseButton.Left);
+        }
+
+        Dispatcher.UIThread.RunJobs();
+    }
+
     private static void RightClickBoxCenter(Window window, AnnotationCanvas canvas)
     {
         var side = Math.Min(canvas.Bounds.Width, canvas.Bounds.Height);

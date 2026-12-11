@@ -82,6 +82,7 @@ public class AnnotationCanvas : Control
     private NormalizedBox? editStartBox;
     private List<double>? editStartPolygon;
     private bool polygonSuppressPressUntilRelease;
+    private Annotation? pendingClassMenuAnnotation;
     private bool geometryEditPending;
     private DispatcherTimer? marchingAnts;
     private bool marchingAntsRunning;
@@ -302,6 +303,7 @@ public class AnnotationCanvas : Control
         {
             if (!this.HasActiveDrag
                 && !this.panning
+                && !this.polygonSuppressPressUntilRelease
                 && this.TryEnsureImageRect()
                 && this.HasScrollableOverflow())
             {
@@ -325,7 +327,7 @@ public class AnnotationCanvas : Control
 
         if (props.IsRightButtonPressed)
         {
-            if (this.HasOpenPolygon || this.HasActiveDrag)
+            if (this.HasOpenPolygon || this.HasActiveDrag || this.polygonSuppressPressUntilRelease)
             {
                 return;
             }
@@ -432,7 +434,7 @@ public class AnnotationCanvas : Control
             {
                 if (this.polygonDraft.Count >= 3)
                 {
-                    this.FinishPolygonFromPointer();
+                    this.FinishPolygonFromPointer(e.Pointer);
                 }
 
                 return;
@@ -440,7 +442,7 @@ public class AnnotationCanvas : Control
 
             if (this.polygonDraft.Count >= 3 && IsWithinCloseSnap(p, this.polygonDraft[0]))
             {
-                this.FinishPolygonFromPointer();
+                this.FinishPolygonFromPointer(e.Pointer);
                 return;
             }
 
@@ -542,7 +544,8 @@ public class AnnotationCanvas : Control
             return;
         }
 
-        this.polygonSuppressPressUntilRelease = false;
+        var pendingClassMenu = this.pendingClassMenuAnnotation;
+        this.ResetPolygonPointerCloseState();
         Annotation? createdAnnotation = null;
         Annotation? editedAnnotation = null;
         var editCancelled = false;
@@ -578,6 +581,12 @@ public class AnnotationCanvas : Control
         if (createdAnnotation is not null)
         {
             this.PublishNewAnnotation(createdAnnotation);
+        }
+        else if (pendingClassMenu is not null
+                 && this.isAttachedToVisualTree
+                 && ReferenceEquals(this.SelectedAnnotation, pendingClassMenu))
+        {
+            this.ShowChangeClassMenu(pendingClassMenu);
         }
         else if (editedAnnotation is not null)
         {
@@ -913,17 +922,25 @@ public class AnnotationCanvas : Control
         menu.Open(this);
     }
 
-    private void FinishPolygonFromPointer()
+    private void FinishPolygonFromPointer(IPointer pointer)
     {
-        this.FinishPolygon();
+        var created = this.FinishPolygon(showClassMenu: false);
+        if (!this.isAttachedToVisualTree || this.Tool != EditorTool.Polygon)
+        {
+            this.ResetPolygonPointerCloseState();
+            return;
+        }
+
+        this.pendingClassMenuAnnotation = created;
         this.polygonSuppressPressUntilRelease = true;
+        this.CaptureDragPointer(pointer);
     }
 
-    private void FinishPolygon()
+    private Annotation? FinishPolygon(bool showClassMenu = true)
     {
         if (this.polygonDraft.Count < 3)
         {
-            return;
+            return null;
         }
 
         var pts = new List<double>();
@@ -938,13 +955,15 @@ public class AnnotationCanvas : Control
         this.polygonCursor = null;
         this.UpdateMarchingAnts();
         this.NotifyOpenPolygonChanged();
+        Annotation? created = null;
         if (YoloFormat.ComputePolygonArea(pts) >= YoloFormat.MinPolygonArea)
         {
-            var ann = new Annotation { ClassId = this.ClassId, Kind = AnnotationKind.Polygon, PolygonPoints = pts };
-            this.PublishNewAnnotation(ann);
+            created = new Annotation { ClassId = this.ClassId, Kind = AnnotationKind.Polygon, PolygonPoints = pts };
+            this.PublishNewAnnotation(created, showClassMenu);
         }
 
         this.InvalidateVisual();
+        return created;
     }
 
     private void NotifyOpenPolygonChanged()
@@ -959,12 +978,21 @@ public class AnnotationCanvas : Control
         this.OpenPolygonChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    private void PublishNewAnnotation(Annotation ann)
+    private void PublishNewAnnotation(Annotation ann, bool showClassMenu = true)
     {
         this.AnnotationCreated?.Invoke(this, ann);
         this.SelectedAnnotation = ann;
         this.SelectionChanged?.Invoke(this, ann);
-        this.ShowChangeClassMenu(ann);
+        if (showClassMenu)
+        {
+            this.ShowChangeClassMenu(ann);
+        }
+    }
+
+    private void ResetPolygonPointerCloseState()
+    {
+        this.polygonSuppressPressUntilRelease = false;
+        this.pendingClassMenuAnnotation = null;
     }
 
     private bool TryHitSelectedHandle(Point p, out Annotation? ann, out int handleIndex)
@@ -1094,6 +1122,7 @@ public class AnnotationCanvas : Control
 
         var hadPendingEdit = this.geometryEditPending;
         this.geometryEditPending = false;
+        this.ResetPolygonPointerCloseState();
         this.ClearDragState();
 
         if (releaseCapture)
