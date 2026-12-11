@@ -1,0 +1,36 @@
+---
+description: StyleCop file headers and C# formatting conventions for this repo
+globs: "**/*.cs"
+alwaysApply: false
+---
+
+# C# file headers and formatting
+
+## Mandatory file header
+
+Every `.cs` file must start with the header defined in `stylecop.json`. Do **not** re-suppress `SA1633` in `.editorconfig`.
+
+Canonical shape (affiliation from `{companyName}` in `stylecop.json`):
+
+```csharp
+// ---------------------------------------------------------------------------
+// Project: YOLO Image Annotator.NET
+// Copyright (c) beeengine
+// Author: Yaroslav Kravets <beeengine1983@gmail.com>
+// ---------------------------------------------------------------------------
+```
+
+- New or renamed `.cs` files must include this header block.
+- Wire `stylecop.json` via `Directory.Build.props` `AdditionalFiles`; do not remove that link.
+
+## Formatting
+
+Follow `.editorconfig` for this solution:
+
+- UTF-8, LF, final newline, trim trailing whitespace
+- 4-space indent for C#; 2-space for `*.{csproj,props,targets}`
+- `this.` qualification for instance members (`IDE0009` / `dotnet_style_qualification_*`)
+- Sorted usings (`dotnet_sort_system_directives_first`); remove unused usings (`IDE0005`)
+- Prefer fixing via `dotnet build` / `dotnet format` warnings (`IDE0055`, StyleCop) over ad-hoc style changes
+
+When adding code, match neighboring file style; do not mass-reformat unrelated files.
