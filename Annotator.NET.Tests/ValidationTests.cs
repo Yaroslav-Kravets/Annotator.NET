@@ -512,6 +512,10 @@ public class ValidationTests
         Assert.Throws<ArgumentNullException>(() => ProjectStore.Save(InMemoryFileSystem.Create(), null!, "a.annotator.json"));
         Assert.Throws<ArgumentNullException>(() => ProjectStore.Save(InMemoryFileSystem.Create(), new AnnotationProject(), null!));
         Assert.Throws<ArgumentNullException>(() => ProjectStore.Load(null!, "a.annotator.json"));
+
+        using var vm = new MainViewModel(InMemoryFileSystem.Create());
+        Assert.Throws<ArgumentNullException>(() => vm.CommitAnnotation(null!));
+        Assert.Throws<ArgumentNullException>(() => vm.ChangeAnnotationClass(null!, 0));
     }
 
     [Fact]

@@ -1318,6 +1318,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     public void CommitAnnotation(Annotation annotation)
     {
+        ArgumentNullException.ThrowIfNull(annotation);
+
         if (this.SelectedRow is null)
         {
             return;
@@ -1335,7 +1337,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     public void ChangeAnnotationClass(Annotation annotation, int classId)
     {
-        if (this.SelectedRow is null)
+        ArgumentNullException.ThrowIfNull(annotation);
+
+        if (this.SelectedRow is null || !this.SelectedRow.Item.Annotations.Contains(annotation))
         {
             return;
         }

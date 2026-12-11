@@ -403,6 +403,235 @@ public class AnnotationCanvasClassMenuTests
         window.Close();
     }
 
+    [AvaloniaFact]
+    public void Class_context_menu_closes_when_image_tool_annotations_or_classes_change()
+    {
+        using var bitmap1 = DecodeTinyBitmap();
+        using var bitmap2 = DecodeTinyBitmap();
+        var ann = new Annotation
+        {
+            ClassId = 0,
+            Kind = AnnotationKind.Box,
+            Box = new NormalizedBox { X = 0.2, Y = 0.2, Width = 0.5, Height = 0.5 },
+        };
+        var annotations = new ObservableCollection<Annotation> { ann };
+        var classes = new ObservableCollection<LabelClass>
+        {
+            new() { Id = 0, Name = "cat", ColorArgb = "#FF4FC3F7" },
+            new() { Id = 1, Name = "dog", ColorArgb = "#FF81C784" },
+        };
+        var canvas = new AnnotationCanvas
+        {
+            Width = 200,
+            Height = 200,
+            Image = bitmap1,
+            Tool = EditorTool.Select,
+            Annotations = annotations,
+            LabelClasses = classes,
+        };
+        var window = new Window { Width = 200, Height = 200, Content = canvas };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+
+        ContextMenu OpenMenu()
+        {
+            window.MouseDown(new Point(90, 90), MouseButton.Right);
+            window.MouseUp(new Point(90, 90), MouseButton.Right);
+            Dispatcher.UIThread.RunJobs();
+            var active = canvas.ActiveClassMenu;
+            Assert.NotNull(active);
+            Assert.True(active!.IsOpen);
+            return active;
+        }
+
+        // 1. Image change closes menu.
+        var menu = OpenMenu();
+        canvas.Image = bitmap2;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Null(canvas.ActiveClassMenu);
+        Assert.False(menu.IsOpen);
+
+        // 2. Tool change closes menu.
+        menu = OpenMenu();
+        canvas.Tool = EditorTool.Box;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Null(canvas.ActiveClassMenu);
+        Assert.False(menu.IsOpen);
+
+        // 3. ObservableCollection mutation of Annotations closes menu.
+        canvas.Tool = EditorTool.Select;
+        menu = OpenMenu();
+        annotations.Add(new Annotation
+        {
+            ClassId = 1,
+            Kind = AnnotationKind.Box,
+            Box = new NormalizedBox { X = 0.75, Y = 0.75, Width = 0.2, Height = 0.2 },
+        });
+        Dispatcher.UIThread.RunJobs();
+        Assert.Null(canvas.ActiveClassMenu);
+        Assert.False(menu.IsOpen);
+
+        // 4. Annotations property replacement closes menu.
+        menu = OpenMenu();
+        canvas.Annotations = new ObservableCollection<Annotation> { ann };
+        Dispatcher.UIThread.RunJobs();
+        Assert.Null(canvas.ActiveClassMenu);
+        Assert.False(menu.IsOpen);
+
+        // 5. ObservableCollection mutation of LabelClasses closes menu.
+        menu = OpenMenu();
+        classes.Add(new LabelClass { Id = 2, Name = "bird", ColorArgb = "#FFFFB74D" });
+        Dispatcher.UIThread.RunJobs();
+        Assert.Null(canvas.ActiveClassMenu);
+        Assert.False(menu.IsOpen);
+
+        // 6. LabelClasses property replacement closes menu.
+        menu = OpenMenu();
+        canvas.LabelClasses = new ObservableCollection<LabelClass>(classes);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Null(canvas.ActiveClassMenu);
+        Assert.False(menu.IsOpen);
+
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Class_context_menu_closes_across_image_switch_and_undo_in_main_window()
+    {
+        using var scope = new TestFileSystemScope();
+        var first = InMemoryFileSystem.PreparePath(scope.FileSystem, "first.png");
+        var second = InMemoryFileSystem.PreparePath(scope.FileSystem, "second.png");
+        scope.FileSystem.File.WriteAllBytes(first, TinyPng);
+        scope.FileSystem.File.WriteAllBytes(second, TinyPng);
+
+        using var vm = new MainViewModel(scope.FileSystem);
+        var window = new MainWindow { DataContext = vm };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+
+        vm.AttachServices(new StubFileDialogService(), new StubUserInteractionService { ConfirmResult = true });
+        vm.AddImages([first, second]);
+        await vm.WaitForImageLoadAsync();
+        vm.AddClassCommand.Execute(null);
+
+        var ann = new Annotation
+        {
+            Kind = AnnotationKind.Box,
+            Box = new NormalizedBox { X = 0.2, Y = 0.2, Width = 0.5, Height = 0.5 },
+        };
+        vm.CommitAnnotation(ann);
+        vm.CurrentTool = EditorTool.Select;
+        Dispatcher.UIThread.RunJobs();
+
+        var canvas = window.FindControl<AnnotationCanvas>("Canvas");
+        Assert.NotNull(canvas);
+
+        RightClickBoxCenter(window, canvas!);
+        var menuAfterRightClick = canvas!.ActiveClassMenu;
+        Assert.NotNull(menuAfterRightClick);
+        Assert.True(menuAfterRightClick!.IsOpen);
+        Assert.True(vm.NextImageCommand.CanExecute(null));
+
+        vm.NextImageCommand.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+        await vm.WaitForImageLoadAsync();
+        Assert.Equal(second, vm.SelectedRow!.Item.AbsolutePath);
+        Assert.Null(canvas.ActiveClassMenu);
+        Assert.False(menuAfterRightClick.IsOpen);
+
+        vm.PreviousImageCommand.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+        await vm.WaitForImageLoadAsync();
+        Assert.Equal(first, vm.SelectedRow.Item.AbsolutePath);
+
+        RightClickBoxCenter(window, canvas);
+        var menuBeforeUndo = canvas.ActiveClassMenu;
+        Assert.NotNull(menuBeforeUndo);
+        Assert.True(menuBeforeUndo!.IsOpen);
+        Assert.True(vm.UndoCommand.CanExecute(null));
+
+        vm.UndoCommand.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Empty(vm.CurrentAnnotations);
+        Assert.Null(canvas.ActiveClassMenu);
+        Assert.False(menuBeforeUndo.IsOpen);
+
+        vm.MarkProjectClean();
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task ChangeAnnotationClass_ignores_foreign_and_detached_annotations()
+    {
+        using var scope = new TestFileSystemScope();
+        var first = InMemoryFileSystem.PreparePath(scope.FileSystem, "first.png");
+        var second = InMemoryFileSystem.PreparePath(scope.FileSystem, "second.png");
+        scope.FileSystem.File.WriteAllBytes(first, TinyPng);
+        scope.FileSystem.File.WriteAllBytes(second, TinyPng);
+
+        using var vm = new MainViewModel(scope.FileSystem);
+        vm.AttachServices(new StubFileDialogService(), new StubUserInteractionService());
+        vm.AddImages([first, second]);
+        await vm.WaitForImageLoadAsync();
+        vm.AddClassCommand.Execute(null);
+        vm.SelectedClassId = 0;
+
+        var firstAnn = new Annotation
+        {
+            Kind = AnnotationKind.Box,
+            Box = new NormalizedBox { X = 0.1, Y = 0.1, Width = 0.2, Height = 0.2 },
+        };
+        vm.CommitAnnotation(firstAnn);
+
+        vm.SelectedRow = vm.ImageRows[1];
+        await vm.WaitForImageLoadAsync();
+        var secondAnn = new Annotation
+        {
+            Kind = AnnotationKind.Box,
+            Box = new NormalizedBox { X = 0.3, Y = 0.3, Width = 0.2, Height = 0.2 },
+        };
+        vm.CommitAnnotation(secondAnn);
+        vm.MarkProjectClean();
+        vm.SelectedAnnotation = secondAnn;
+        vm.SelectedClassId = 0;
+
+        // 1. Foreign annotation (belongs to first image while second image is selected).
+        vm.ChangeAnnotationClass(firstAnn, 1);
+        Assert.Equal(0, firstAnn.ClassId);
+        Assert.Equal(0, vm.SelectedClassId);
+        Assert.Same(secondAnn, vm.SelectedAnnotation);
+        Assert.False(vm.IsDirty);
+
+        // Even matching the target classId must not select a foreign annotation.
+        vm.ChangeAnnotationClass(firstAnn, 0);
+        Assert.Same(secondAnn, vm.SelectedAnnotation);
+        Assert.False(vm.IsDirty);
+
+        // 2. Detached annotation after Undo (and after Undo + Redo materializes fresh instances).
+        vm.UndoCommand.Execute(null);
+        Assert.Empty(vm.CurrentAnnotations);
+        Assert.True(vm.RedoCommand.CanExecute(null));
+
+        vm.ChangeAnnotationClass(secondAnn, 1);
+        Assert.Equal(0, secondAnn.ClassId);
+        Assert.Null(vm.SelectedAnnotation);
+        Assert.Empty(vm.CurrentAnnotations);
+        Assert.True(vm.RedoCommand.CanExecute(null));
+
+        vm.RedoCommand.Execute(null);
+        Assert.Single(vm.CurrentAnnotations);
+        var rematerialized = vm.CurrentAnnotations[0];
+        Assert.NotSame(secondAnn, rematerialized);
+
+        vm.SelectedAnnotation = null;
+        vm.ChangeAnnotationClass(secondAnn, 1);
+        Assert.Equal(0, secondAnn.ClassId);
+        Assert.Equal(0, rematerialized.ClassId);
+        Assert.Null(vm.SelectedAnnotation);
+
+        vm.MarkProjectClean();
+    }
+
     private static (Window Window, AnnotationCanvas Canvas, List<Annotation> Created) ShowPolygonCanvas(Bitmap bitmap)
     {
         var created = new List<Annotation>();

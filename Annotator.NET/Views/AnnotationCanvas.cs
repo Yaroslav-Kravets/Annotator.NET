@@ -139,10 +139,14 @@ public class AnnotationCanvas : Control
 
     static AnnotationCanvas()
     {
-        AnnotationsProperty.Changed.AddClassHandler<AnnotationCanvas>(
-            (c, e) => c.WatchCollection(ref c.watchedAnnotations, e.NewValue));
+        AnnotationsProperty.Changed.AddClassHandler<AnnotationCanvas>((c, e) =>
+        {
+            c.CloseActiveClassMenu();
+            c.WatchCollection(ref c.watchedAnnotations, e.NewValue);
+        });
         ImageProperty.Changed.AddClassHandler<AnnotationCanvas>((c, _) =>
         {
+            c.CloseActiveClassMenu();
             c.CancelPan();
             c.CancelActiveDrag();
             c.zoom = FitZoom;
@@ -152,10 +156,14 @@ public class AnnotationCanvas : Control
             c.ViewTransformChanged?.Invoke(c, EventArgs.Empty);
         });
         AffectsRender<AnnotationCanvas>(ToolProperty, ClassIdProperty, SelectedAnnotationProperty, LabelClassesProperty);
-        LabelClassesProperty.Changed.AddClassHandler<AnnotationCanvas>(
-            (c, e) => c.WatchCollection(ref c.watchedClasses, e.NewValue));
+        LabelClassesProperty.Changed.AddClassHandler<AnnotationCanvas>((c, e) =>
+        {
+            c.CloseActiveClassMenu();
+            c.WatchCollection(ref c.watchedClasses, e.NewValue);
+        });
         ToolProperty.Changed.AddClassHandler<AnnotationCanvas>((c, e) =>
         {
+            c.CloseActiveClassMenu();
             c.CancelActiveDrag();
             if (e.NewValue is not EditorTool.Polygon)
             {
@@ -1754,7 +1762,15 @@ public class AnnotationCanvas : Control
         this.RequestRedraw();
     }
 
-    private void OnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e) => this.RequestRedraw();
+    private void OnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (ReferenceEquals(sender, this.watchedAnnotations) || ReferenceEquals(sender, this.watchedClasses))
+        {
+            this.CloseActiveClassMenu();
+        }
+
+        this.RequestRedraw();
+    }
 
     private void RequestRedraw()
     {
