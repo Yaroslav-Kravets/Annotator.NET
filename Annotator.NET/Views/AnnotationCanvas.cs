@@ -179,6 +179,8 @@ public class AnnotationCanvas : Control
 
     internal bool IsMarchingAntsRunning => this.marchingAntsRunning;
 
+    internal Point? PolygonCursor => this.polygonCursor;
+
     internal bool IsPanPointerCaptured =>
         this.capturedPanPointer is { } panPointer && panPointer.Captured == this;
 
@@ -321,7 +323,7 @@ public class AnnotationCanvas : Control
             return;
         }
 
-        if (!this.TryEnsureImageRect() || !this.imageRect.Contains(p))
+        if (!this.TryEnsureImageRect() || !this.AcceptsPointer(p))
         {
             return;
         }
@@ -441,7 +443,7 @@ public class AnnotationCanvas : Control
                 return;
             }
 
-            if (this.polygonDraft.Count >= 3 && IsWithinCloseSnap(p, this.polygonDraft[0]))
+            if (this.IsPolygonCloseSnap(p))
             {
                 this.FinishPolygonFromPointer(e.Pointer);
                 return;
@@ -526,7 +528,7 @@ public class AnnotationCanvas : Control
 
         if (this.Tool == EditorTool.Polygon && this.TryEnsureImageRect())
         {
-            this.polygonCursor = this.imageRect.Contains(p) ? p : null;
+            this.polygonCursor = this.imageRect.Contains(p) || this.IsPolygonCloseSnap(p) ? p : null;
             this.InvalidateVisual();
         }
     }
@@ -869,6 +871,24 @@ public class AnnotationCanvas : Control
         this.marchingAntOffset = (this.marchingAntOffset + 1) % 8;
         this.InvalidateVisual();
     }
+
+    private bool AcceptsPointer(Point p)
+    {
+        if (this.imageRect.Contains(p))
+        {
+            return true;
+        }
+
+        if (this.Tool == EditorTool.Select && this.TryHitSelectedHandle(p, out _, out _))
+        {
+            return true;
+        }
+
+        return this.Tool == EditorTool.Polygon && this.IsPolygonCloseSnap(p);
+    }
+
+    private bool IsPolygonCloseSnap(Point p) =>
+        this.polygonDraft.Count >= 3 && IsWithinCloseSnap(p, this.polygonDraft[0]);
 
     private static bool IsWithinCloseSnap(Point a, Point b)
     {
