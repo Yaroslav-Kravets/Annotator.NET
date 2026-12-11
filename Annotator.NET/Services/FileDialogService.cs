@@ -246,7 +246,7 @@ public sealed class FileDialogService : IFileDialogService
 
         foreach (var item in items)
         {
-            item.Dispose();
+            item?.Dispose();
         }
     }
 

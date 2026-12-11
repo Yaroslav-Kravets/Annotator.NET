@@ -22,7 +22,7 @@ public class UndoHistoryTests
     [Fact]
     public void Undo_and_redo_class_and_a_new_edit_clears_redo()
     {
-        var vm = new MainViewModel(InMemoryFileSystem.Create());
+        using var vm = new MainViewModel(InMemoryFileSystem.Create());
         Assert.False(vm.UndoCommand.CanExecute(null));
         Assert.False(vm.RedoCommand.CanExecute(null));
 
@@ -53,7 +53,7 @@ public class UndoHistoryTests
         using var scope = new TestFileSystemScope();
         var imagePath = WriteFakePng(scope.FileSystem);
         var projectPath = InMemoryFileSystem.PreparePath(scope.FileSystem, "projects", $"undo-{Guid.NewGuid():N}.annotator.json");
-        var vm = new MainViewModel(scope.FileSystem);
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AttachServices(new StubFileDialogService(), new StubUserInteractionService());
         vm.AddImages(new[] { imagePath });
         vm.ProjectFilePath = projectPath;
@@ -74,7 +74,7 @@ public class UndoHistoryTests
     {
         using var scope = new TestFileSystemScope();
         var projectPath = InMemoryFileSystem.PreparePath(scope.FileSystem, "branching.annotator.json");
-        var vm = new MainViewModel(scope.FileSystem);
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AttachServices(new StubFileDialogService(), new StubUserInteractionService());
         vm.ProjectFilePath = projectPath;
 

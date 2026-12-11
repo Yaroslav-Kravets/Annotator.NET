@@ -25,7 +25,7 @@ public class FileCommandErrorHandlingTests
         using var scope = new TestFileSystemScope();
         var badPath = InMemoryFileSystem.UnderRoot(scope.FileSystem, "project.json");
         var ui = new StubUserInteractionService();
-        var vm = new MainViewModel(scope.FileSystem);
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AttachServices(new StubFileDialogService { SaveProjectPath = () => badPath }, ui);
         vm.AddClassCommand.Execute(null);
 
@@ -44,7 +44,7 @@ public class FileCommandErrorHandlingTests
         using var scope = new TestFileSystemScope();
         var badPath = InMemoryFileSystem.UnderRoot(scope.FileSystem, "classes.json");
         var ui = new StubUserInteractionService();
-        var vm = new MainViewModel(scope.FileSystem);
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AttachServices(new StubFileDialogService { SaveClassesPath = badPath }, ui);
         vm.AddClassCommand.Execute(null);
 
@@ -62,7 +62,7 @@ public class FileCommandErrorHandlingTests
         using var scope = new TestFileSystemScope();
         var missingPath = InMemoryFileSystem.UnderRoot(scope.FileSystem, "missing.annotator.json");
         var ui = new StubUserInteractionService();
-        var vm = new MainViewModel(scope.FileSystem);
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AttachServices(new StubFileDialogService { LoadProjectPath = missingPath }, ui);
         vm.AddClassCommand.Execute(null);
 
@@ -80,7 +80,7 @@ public class FileCommandErrorHandlingTests
         using var scope = new TestFileSystemScope();
         var missingPath = InMemoryFileSystem.UnderRoot(scope.FileSystem, "missing.annotator-classes.json");
         var ui = new StubUserInteractionService();
-        var vm = new MainViewModel(scope.FileSystem);
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AttachServices(new StubFileDialogService { LoadClassesPath = missingPath }, ui);
         vm.AddClassCommand.Execute(null);
 
@@ -183,7 +183,7 @@ public class FileCommandErrorHandlingTests
         var currentSaveTarget = initialPath;
 
         var ui = new StubUserInteractionService();
-        var vm = new MainViewModel(scope.FileSystem);
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AttachServices(
             new StubFileDialogService
             {
@@ -218,7 +218,7 @@ public class FileCommandErrorHandlingTests
         var fs = scope.FileSystem;
         var initialPath = InMemoryFileSystem.PreparePath(fs, "initial.annotator.json");
         var ui = new StubUserInteractionService();
-        var vm = new MainViewModel(scope.FileSystem);
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AttachServices(new StubFileDialogService { SaveProjectPath = () => null }, ui);
         vm.ProjectFilePath = initialPath;
         vm.AddClassCommand.Execute(null);

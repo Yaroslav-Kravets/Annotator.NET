@@ -8,6 +8,7 @@ namespace Annotator.NET.Views;
 
 using System.Globalization;
 using System.Windows.Input;
+using Annotator.NET.Models;
 using Annotator.NET.Services;
 using Annotator.NET.ViewModels;
 using Avalonia;
@@ -18,87 +19,130 @@ using Avalonia.VisualTree;
 
 public partial class MainWindow : Window
 {
+    private readonly Func<bool> allowImageSwitch;
     private bool syncingView;
     private bool allowClose;
     private bool handlingClose;
+    private bool isLoaded;
+    private bool isClosed;
     private MainViewModel? subscribedVm;
     private MenuItem? removeImageMenuItem;
+    private ContextMenu? imageListContextMenu;
+    private FileDialogService? attachedDialogs;
+    private UserInteractionService? attachedUi;
 
     public MainWindow()
     {
         this.InitializeComponent();
+        this.allowImageSwitch = this.CanSwitchImage;
         this.Title = AppBranding.DisplayName;
         this.Loaded += this.OnLoaded;
         this.Closed += this.OnClosed;
         this.Closing += this.OnClosing;
         this.KeyDown += this.OnKeyDown;
-        this.Canvas.ViewTransformChanged += (_, _) => this.SyncViewControls();
-        this.HorizontalScroll.ValueChanged += (_, e) => this.OnHorizontalScrollChanged(e.NewValue);
-        this.VerticalScroll.ValueChanged += (_, e) => this.OnVerticalScrollChanged(e.NewValue);
-        this.ZoomSlider.ValueChanged += (_, e) => this.OnZoomSliderChanged(e.NewValue);
+        this.Canvas.ViewTransformChanged += this.OnCanvasViewTransformChanged;
+        this.Canvas.OpenPolygonChanged += this.OnCanvasOpenPolygonChanged;
+        this.Canvas.AnnotationCreated += this.OnCanvasAnnotationCreated;
+        this.Canvas.SelectionChanged += this.OnCanvasSelectionChanged;
+        this.Canvas.AnnotationClassChanged += this.OnCanvasAnnotationClassChanged;
+        this.Canvas.AnnotationEditBeginning += this.OnCanvasAnnotationEditBeginning;
+        this.Canvas.AnnotationEdited += this.OnCanvasAnnotationEdited;
+        this.Canvas.AnnotationEditCancelled += this.OnCanvasAnnotationEditCancelled;
+        this.HorizontalScroll.ValueChanged += this.OnHorizontalScrollValueChanged;
+        this.VerticalScroll.ValueChanged += this.OnVerticalScrollValueChanged;
+        this.ZoomSlider.ValueChanged += this.OnZoomSliderValueChanged;
         this.ImageList.PointerPressed += this.OnImageListPointerPressed;
         this.removeImageMenuItem = new MenuItem { Header = "Remove image..." };
-        var imageListMenu = new ContextMenu
+        this.imageListContextMenu = new ContextMenu
         {
             Items = { this.removeImageMenuItem },
         };
-        imageListMenu.Opening += this.OnImageListContextMenuOpening;
-        this.ImageList.ContextMenu = imageListMenu;
+        this.imageListContextMenu.Opening += this.OnImageListContextMenuOpening;
+        this.ImageList.ContextMenu = this.imageListContextMenu;
         this.SyncViewControls();
+    }
+
+    protected override void OnDataContextChanged(EventArgs e)
+    {
+        base.OnDataContextChanged(e);
+        if (this.isLoaded && !this.isClosed)
+        {
+            this.SyncViewModelAttachment();
+        }
     }
 
     private void OnLoaded(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)
     {
+        if (this.isClosed)
+        {
+            return;
+        }
+
+        this.isLoaded = true;
+        this.SyncViewModelAttachment();
+    }
+
+    private void SyncViewModelAttachment()
+    {
         if (this.DataContext is MainViewModel vm)
         {
-            if (!ReferenceEquals(this.subscribedVm, vm))
-            {
-                if (this.subscribedVm is not null)
-                {
-                    this.subscribedVm.CloseRequested -= this.OnViewModelCloseRequested;
-                }
+            this.AttachViewModel(vm);
+        }
+        else
+        {
+            this.DetachViewModel();
+        }
+    }
 
-                this.subscribedVm = vm;
-                vm.CloseRequested += this.OnViewModelCloseRequested;
+    private void AttachViewModel(MainViewModel vm)
+    {
+        if (ReferenceEquals(this.subscribedVm, vm))
+        {
+            return;
+        }
+
+        this.DetachViewModel();
+
+        this.subscribedVm = vm;
+        vm.CloseRequested += this.OnViewModelCloseRequested;
+        vm.ShowManualRequested += this.OnViewModelShowManualRequested;
+        vm.EditClassesRequested += this.OnViewModelEditClassesRequested;
+        vm.AllowImageSwitch = this.allowImageSwitch;
+
+        var dialogs = new FileDialogService(this);
+        var ui = new UserInteractionService(this);
+        this.attachedDialogs = dialogs;
+        this.attachedUi = ui;
+        vm.AttachServices(dialogs, ui);
+
+        if (this.removeImageMenuItem is not null)
+        {
+            this.removeImageMenuItem.Command = vm.RemoveSelectedImageCommand;
+        }
+    }
+
+    private void DetachViewModel()
+    {
+        var vm = this.subscribedVm;
+        if (vm is not null)
+        {
+            vm.CloseRequested -= this.OnViewModelCloseRequested;
+            vm.ShowManualRequested -= this.OnViewModelShowManualRequested;
+            vm.EditClassesRequested -= this.OnViewModelEditClassesRequested;
+            if (ReferenceEquals(vm.AllowImageSwitch, this.allowImageSwitch))
+            {
+                vm.AllowImageSwitch = null;
             }
 
-            if (this.removeImageMenuItem is not null)
-            {
-                this.removeImageMenuItem.Command = vm.RemoveSelectedImageCommand;
-            }
+            vm.DetachServices(this.attachedDialogs, this.attachedUi);
+            this.subscribedVm = null;
+        }
 
-            vm.AllowImageSwitch = () => !this.Canvas.HasOpenPolygon && !this.Canvas.HasActiveDrag;
-            this.Canvas.OpenPolygonChanged += (_, _) => vm.RefreshImageSwitchLock();
-            vm.AttachServices(new FileDialogService(this), new UserInteractionService(this));
-            vm.ShowManualRequested += (_, _) =>
-            {
-                new HelpWindow(ManualContent.Load())
-                {
-                    WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                }.ShowDialog(this);
-            };
-            vm.EditClassesRequested += async (_, _) =>
-            {
-                var dialog = new ClassEditorWindow(vm.Classes.ToList(), vm.AnnotationClassIds())
-                {
-                    WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                };
-                await dialog.ShowDialog(this);
-                if (dialog.AcceptedClasses is { } classes)
-                {
-                    vm.ApplyEditedClasses(classes);
-                }
-            };
-            this.Canvas.AnnotationCreated += (_, ann) => vm.CommitAnnotation(ann);
-            this.Canvas.SelectionChanged += (_, ann) => vm.SelectAnnotation(ann);
-            this.Canvas.AnnotationClassChanged += (_, e) =>
-            {
-                vm.ChangeAnnotationClass(e.Annotation, e.NewClassId);
-                this.Canvas.InvalidateVisual();
-            };
-            this.Canvas.AnnotationEditBeginning += (_, _) => vm.BeginAnnotationEdit();
-            this.Canvas.AnnotationEdited += (_, _) => vm.CommitAnnotationEdit();
-            this.Canvas.AnnotationEditCancelled += (_, _) => vm.CancelAnnotationEdit();
+        this.attachedDialogs = null;
+        this.attachedUi = null;
+        if (this.removeImageMenuItem is not null)
+        {
+            this.removeImageMenuItem.Command = null;
         }
     }
 
@@ -149,17 +193,141 @@ public partial class MainWindow : Window
 
     private void OnClosed(object? sender, EventArgs e)
     {
-        if (this.subscribedVm is not null)
+        this.isLoaded = false;
+        this.isClosed = true;
+        this.DetachViewModel();
+
+        this.Loaded -= this.OnLoaded;
+        this.Closed -= this.OnClosed;
+        this.Closing -= this.OnClosing;
+        this.KeyDown -= this.OnKeyDown;
+        this.Canvas.ViewTransformChanged -= this.OnCanvasViewTransformChanged;
+        this.Canvas.OpenPolygonChanged -= this.OnCanvasOpenPolygonChanged;
+        this.Canvas.AnnotationCreated -= this.OnCanvasAnnotationCreated;
+        this.Canvas.SelectionChanged -= this.OnCanvasSelectionChanged;
+        this.Canvas.AnnotationClassChanged -= this.OnCanvasAnnotationClassChanged;
+        this.Canvas.AnnotationEditBeginning -= this.OnCanvasAnnotationEditBeginning;
+        this.Canvas.AnnotationEdited -= this.OnCanvasAnnotationEdited;
+        this.Canvas.AnnotationEditCancelled -= this.OnCanvasAnnotationEditCancelled;
+        this.HorizontalScroll.ValueChanged -= this.OnHorizontalScrollValueChanged;
+        this.VerticalScroll.ValueChanged -= this.OnVerticalScrollValueChanged;
+        this.ZoomSlider.ValueChanged -= this.OnZoomSliderValueChanged;
+        this.ImageList.PointerPressed -= this.OnImageListPointerPressed;
+        if (this.imageListContextMenu is not null)
         {
-            this.subscribedVm.CloseRequested -= this.OnViewModelCloseRequested;
-            this.subscribedVm = null;
+            this.imageListContextMenu.Opening -= this.OnImageListContextMenuOpening;
+            this.imageListContextMenu = null;
         }
     }
+
+    private bool CanSwitchImage() => !this.Canvas.HasOpenPolygon && !this.Canvas.HasActiveDrag;
 
     private void OnViewModelCloseRequested(object? sender, EventArgs e)
     {
         this.Close();
     }
+
+    private async void OnViewModelShowManualRequested(object? sender, EventArgs e)
+    {
+        if (this.isClosed)
+        {
+            return;
+        }
+
+        var dialog = new HelpWindow(ManualContent.Load())
+        {
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+        };
+        await dialog.ShowDialog(this);
+    }
+
+    private async void OnViewModelEditClassesRequested(object? sender, EventArgs e)
+    {
+        if (this.isClosed || this.DataContext is not MainViewModel vm)
+        {
+            return;
+        }
+
+        var dialog = new ClassEditorWindow(vm.Classes.ToList(), vm.AnnotationClassIds())
+        {
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+        };
+        await dialog.ShowDialog(this);
+        if (!this.isClosed
+            && ReferenceEquals(this.subscribedVm, vm)
+            && dialog.AcceptedClasses is { } classes)
+        {
+            vm.ApplyEditedClasses(classes);
+        }
+    }
+
+    private void OnCanvasViewTransformChanged(object? sender, EventArgs e) => this.SyncViewControls();
+
+    private void OnCanvasOpenPolygonChanged(object? sender, EventArgs e)
+    {
+        if (this.DataContext is MainViewModel vm)
+        {
+            vm.RefreshImageSwitchLock();
+        }
+    }
+
+    private void OnCanvasAnnotationCreated(object? sender, Annotation ann)
+    {
+        if (this.DataContext is MainViewModel vm)
+        {
+            vm.CommitAnnotation(ann);
+        }
+    }
+
+    private void OnCanvasSelectionChanged(object? sender, Annotation? ann)
+    {
+        if (this.DataContext is MainViewModel vm)
+        {
+            vm.SelectAnnotation(ann);
+        }
+    }
+
+    private void OnCanvasAnnotationClassChanged(object? sender, AnnotationClassChangedEventArgs e)
+    {
+        if (this.DataContext is MainViewModel vm)
+        {
+            vm.ChangeAnnotationClass(e.Annotation, e.NewClassId);
+            this.Canvas.InvalidateVisual();
+        }
+    }
+
+    private void OnCanvasAnnotationEditBeginning(object? sender, EventArgs e)
+    {
+        if (this.DataContext is MainViewModel vm)
+        {
+            vm.BeginAnnotationEdit();
+        }
+    }
+
+    private void OnCanvasAnnotationEdited(object? sender, Annotation e)
+    {
+        if (this.DataContext is MainViewModel vm)
+        {
+            vm.CommitAnnotationEdit();
+        }
+    }
+
+    private void OnCanvasAnnotationEditCancelled(object? sender, EventArgs e)
+    {
+        if (this.DataContext is MainViewModel vm)
+        {
+            vm.CancelAnnotationEdit();
+        }
+    }
+
+    private void OnHorizontalScrollValueChanged(object? sender, RangeBaseValueChangedEventArgs e)
+        => this.OnHorizontalScrollChanged(e.NewValue);
+
+    private void OnVerticalScrollValueChanged(object? sender, RangeBaseValueChangedEventArgs e)
+        => this.OnVerticalScrollChanged(e.NewValue);
+
+    private void OnZoomSliderValueChanged(object? sender, RangeBaseValueChangedEventArgs e)
+        => this.OnZoomSliderChanged(e.NewValue);
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {

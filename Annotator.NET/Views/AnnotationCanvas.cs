@@ -269,6 +269,7 @@ public class AnnotationCanvas : Control
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         this.isAttachedToVisualTree = false;
+        this.CloseActiveClassMenu();
         this.CancelPan();
         this.CancelActiveDrag();
         this.StopAndReleaseMarchingAnts();
@@ -872,6 +873,8 @@ public class AnnotationCanvas : Control
             return;
         }
 
+        this.CloseActiveClassMenu();
+
         var menu = new ContextMenu();
         foreach (var cls in this.LabelClasses)
         {
@@ -920,6 +923,16 @@ public class AnnotationCanvas : Control
         this.activeClassMenu = menu;
         menu.PlacementTarget = this;
         menu.Open(this);
+    }
+
+    private void CloseActiveClassMenu()
+    {
+        var menu = this.activeClassMenu;
+        this.activeClassMenu = null;
+        if (menu is not null && menu.IsOpen)
+        {
+            menu.Close();
+        }
     }
 
     private void FinishPolygonFromPointer(IPointer pointer)
@@ -1701,7 +1714,7 @@ public class AnnotationCanvas : Control
             watched = null;
         }
 
-        if (value is INotifyCollectionChanged next)
+        if (this.isAttachedToVisualTree && value is INotifyCollectionChanged next)
         {
             next.CollectionChanged += this.OnCollectionChanged;
             watched = next;

@@ -21,7 +21,7 @@ public class CommandAvailabilityTests
     [Fact]
     public void Fresh_session_disables_save_export_and_delete_annotation()
     {
-        var vm = new MainViewModel(InMemoryFileSystem.Create());
+        using var vm = new MainViewModel(InMemoryFileSystem.Create());
 
         Assert.False(vm.SaveProjectCommand.CanExecute(null));
         Assert.True(vm.SaveProjectAsCommand.CanExecute(null));
@@ -39,7 +39,7 @@ public class CommandAvailabilityTests
     [Fact]
     public void Adding_class_marks_dirty_and_enables_save()
     {
-        var vm = new MainViewModel(InMemoryFileSystem.Create());
+        using var vm = new MainViewModel(InMemoryFileSystem.Create());
         vm.AddClassCommand.Execute(null);
 
         Assert.True(vm.IsDirty);
@@ -51,7 +51,7 @@ public class CommandAvailabilityTests
     [Fact]
     public void Export_classes_stays_enabled_when_project_is_clean()
     {
-        var vm = new MainViewModel(InMemoryFileSystem.Create());
+        using var vm = new MainViewModel(InMemoryFileSystem.Create());
         vm.AddClassCommand.Execute(null);
         vm.MarkProjectClean();
 

@@ -113,7 +113,7 @@ public class ClassEditorTests
     [AvaloniaFact]
     public void Apply_edited_classes_updates_name_and_color_and_undo_restores()
     {
-        var vm = new MainViewModel(InMemoryFileSystem.Create());
+        using var vm = new MainViewModel(InMemoryFileSystem.Create());
         vm.AddClassCommand.Execute(null);
         var id = vm.Classes[0].Id;
         var originalName = vm.Classes[0].Name;
@@ -137,7 +137,7 @@ public class ClassEditorTests
     [AvaloniaFact]
     public void Apply_same_classes_does_not_mark_dirty()
     {
-        var vm = new MainViewModel(InMemoryFileSystem.Create());
+        using var vm = new MainViewModel(InMemoryFileSystem.Create());
         vm.AddClassCommand.Execute(null);
         vm.MarkProjectClean();
         var current = vm.Classes[0];
@@ -163,7 +163,7 @@ public class ClassEditorTests
             ],
             path);
 
-        var vm = new MainViewModel(scope.FileSystem);
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AttachServices(
             new StubFileDialogService { LoadClassesPath = path },
             new StubUserInteractionService { ClassImportResult = ClassImportChoice.Merge });
@@ -199,7 +199,7 @@ public class ClassEditorTests
             ],
             path);
 
-        var vm = new MainViewModel(scope.FileSystem);
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AttachServices(
             new StubFileDialogService { LoadClassesPath = path },
             new StubUserInteractionService { ClassImportResult = ClassImportChoice.Replace });
@@ -228,7 +228,7 @@ public class ClassEditorTests
             path);
 
         var ui = new StubUserInteractionService { ClassImportResult = ClassImportChoice.Cancel };
-        var vm = new MainViewModel(scope.FileSystem);
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AttachServices(new StubFileDialogService { LoadClassesPath = path }, ui);
         vm.AddClassCommand.Execute(null);
         var originalClass = vm.Classes[0];

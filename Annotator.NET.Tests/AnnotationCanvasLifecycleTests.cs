@@ -816,6 +816,88 @@ public class AnnotationCanvasLifecycleTests
         window.Close();
     }
 
+    [AvaloniaFact]
+    public void Detach_closes_open_class_context_menu()
+    {
+        using var bitmap = DecodeTinyBitmap();
+        var ann = new Annotation
+        {
+            ClassId = 0,
+            Kind = AnnotationKind.Box,
+            Box = new NormalizedBox { X = 0.2, Y = 0.2, Width = 0.5, Height = 0.5 },
+        };
+        var canvas = new AnnotationCanvas
+        {
+            Width = 200,
+            Height = 200,
+            Image = bitmap,
+            Tool = EditorTool.Select,
+            Annotations = new ObservableCollection<Annotation> { ann },
+            LabelClasses = new ObservableCollection<LabelClass>
+            {
+                new() { Id = 0, Name = "cat", ColorArgb = "#FF4FC3F7" },
+            },
+        };
+        var window = new Window { Width = 200, Height = 200, Content = canvas };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+
+        window.MouseDown(new Point(90, 90), MouseButton.Right);
+        window.MouseUp(new Point(90, 90), MouseButton.Right);
+        Dispatcher.UIThread.RunJobs();
+
+        var menu = canvas.ActiveClassMenu;
+        Assert.NotNull(menu);
+        Assert.True(menu!.IsOpen);
+
+        window.Content = null;
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Null(canvas.ActiveClassMenu);
+        Assert.False(menu.IsOpen);
+
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void Detached_canvas_does_not_observe_collection_changes_until_attached()
+    {
+        var annotations = new ObservableCollection<Annotation>();
+        var classes = new ObservableCollection<LabelClass>();
+        var canvas = new AnnotationCanvas
+        {
+            Width = 200,
+            Height = 200,
+            Annotations = annotations,
+            LabelClasses = classes,
+        };
+        var invalidations = 0;
+        canvas.VisualInvalidated += (_, _) => invalidations++;
+
+        annotations.Add(new Annotation
+        {
+            Kind = AnnotationKind.Box,
+            Box = new NormalizedBox { X = 0.1, Y = 0.1, Width = 0.2, Height = 0.2 },
+        });
+        classes.Add(new LabelClass { Id = 0, Name = "cat", ColorArgb = "#FF4FC3F7" });
+        Assert.Equal(0, invalidations);
+
+        var window = new Window { Width = 200, Height = 200, Content = canvas };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+
+        invalidations = 0;
+        annotations.Add(new Annotation
+        {
+            Kind = AnnotationKind.Box,
+            Box = new NormalizedBox { X = 0.3, Y = 0.3, Width = 0.2, Height = 0.2 },
+        });
+        classes.Add(new LabelClass { Id = 1, Name = "dog", ColorArgb = "#FF81C784" });
+        Assert.Equal(2, invalidations);
+
+        window.Close();
+    }
+
     private static (Window Window, AnnotationCanvas Canvas) ShowZoomedCanvas(Bitmap bitmap)
     {
         var canvas = new AnnotationCanvas

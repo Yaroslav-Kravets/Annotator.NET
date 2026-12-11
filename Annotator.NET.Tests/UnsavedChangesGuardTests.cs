@@ -99,7 +99,7 @@ public class UnsavedChangesGuardTests
         using var scope = new TestFileSystemScope();
         var otherPath = SaveSampleProject(scope, "other.annotator.json", "otherClass");
         var ui = new StubUserInteractionService { UnsavedChangesResult = UnsavedChangesChoice.Save };
-        var vm = new MainViewModel(scope.FileSystem);
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AttachServices(
             new StubFileDialogService
             {
@@ -123,7 +123,7 @@ public class UnsavedChangesGuardTests
     {
         using var scope = new TestFileSystemScope();
         var ui = new StubUserInteractionService { UnsavedChangesResult = UnsavedChangesChoice.Cancel };
-        var vm = new MainViewModel(scope.FileSystem);
+        using var vm = new MainViewModel(scope.FileSystem);
         vm.AttachServices(new StubFileDialogService(), ui);
 
         var allowed = await vm.ConfirmDiscardOrSaveAsync("Unsaved changes");

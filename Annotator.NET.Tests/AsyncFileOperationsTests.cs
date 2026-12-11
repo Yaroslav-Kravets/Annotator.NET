@@ -346,7 +346,7 @@ public class AsyncFileOperationsTests
         var decodeFinished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         Bitmap? lateBitmap = null;
 
-        var vm = new MainViewModel(scope.FileSystem);
+        using var vm = new MainViewModel(scope.FileSystem);
         var defaultDecode = vm.DecodeBitmap;
         vm.DecodeBitmap = stream =>
         {

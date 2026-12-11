@@ -22,7 +22,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private readonly IFileSystem fileSystem;
     private readonly ProjectHistory history;
-    private readonly SemaphoreSlim imageLoadGate = new(1, 1);
+    private readonly object imageLoadGate = new();
     private IFileDialogService? dialogs;
     private IUserInteractionService? ui;
     private string? loadedBitmapPath;
@@ -142,6 +142,19 @@ public partial class MainViewModel : ObservableObject, IDisposable
         this.ui = ui;
     }
 
+    internal void DetachServices(IFileDialogService? dialogs, IUserInteractionService? ui)
+    {
+        if (dialogs is not null && ReferenceEquals(this.dialogs, dialogs))
+        {
+            this.dialogs = null;
+        }
+
+        if (ui is not null && ReferenceEquals(this.ui, ui))
+        {
+            this.ui = null;
+        }
+    }
+
     public void Dispose()
     {
         this.Dispose(disposing: true);
@@ -161,9 +174,19 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             this.CancelPendingImageLoad();
             this.CancelMissingCheck();
-            this.busyCts?.Cancel();
+            try
+            {
+                this.busyCts?.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // RunBusyAsync already disposed the operation token source.
+            }
+
+            this.dialogs = null;
+            this.ui = null;
+            this.AllowImageSwitch = null;
             this.ClearCurrentBitmap();
-            this.imageLoadGate.Dispose();
         }
     }
 
@@ -1533,14 +1556,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         var version = ++this.imageLoadVersion;
         var cts = new CancellationTokenSource();
-        this.imageLoadGate.Wait();
-        try
+        lock (this.imageLoadGate)
         {
             this.imageLoadCts = cts;
-        }
-        finally
-        {
-            this.imageLoadGate.Release();
         }
 
         this.loadingBitmapPath = path;
@@ -1578,7 +1596,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
         finally
         {
-            await this.FinishImageLoadCtsAsync(cts);
+            this.FinishImageLoadCts(cts);
 
             if (!this.disposed && version == this.imageLoadVersion)
             {
@@ -1600,14 +1618,20 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         if (outcome.Bitmap is not null)
         {
+            var previous = this.CurrentBitmap;
+            this.CurrentBitmap = outcome.Bitmap;
+            this.loadedBitmapPath = path;
+            this.HasCurrentImage = true;
+            if (previous is not null && !ReferenceEquals(previous, outcome.Bitmap))
+            {
+                previous.Dispose();
+            }
+
             if (this.SelectedRow is not null && string.Equals(this.SelectedRow.Item.AbsolutePath, path, PathComparison))
             {
                 this.SelectedRow.SetMissing(false);
             }
 
-            this.CurrentBitmap = outcome.Bitmap;
-            this.loadedBitmapPath = path;
-            this.HasCurrentImage = true;
             if (this.loadingStatusText is not null
                 && string.Equals(this.StatusText, this.loadingStatusText, StringComparison.Ordinal))
             {
@@ -1669,19 +1693,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    private async Task FinishImageLoadCtsAsync(CancellationTokenSource cts)
+    private void FinishImageLoadCts(CancellationTokenSource cts)
     {
-        try
-        {
-            await this.imageLoadGate.WaitAsync();
-        }
-        catch (ObjectDisposedException)
-        {
-            cts.Dispose();
-            return;
-        }
-
-        try
+        var disposeNow = false;
+        lock (this.imageLoadGate)
         {
             if (ReferenceEquals(this.imageLoadCts, cts))
             {
@@ -1694,12 +1709,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
             }
             else
             {
-                cts.Dispose();
+                disposeNow = true;
             }
         }
-        finally
+
+        if (disposeNow)
         {
-            this.imageLoadGate.Release();
+            cts.Dispose();
         }
     }
 
@@ -1709,9 +1725,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         this.loadingBitmapPath = null;
         this.IsLoadingImage = false;
 
-        this.imageLoadGate.Wait();
         CancellationTokenSource? cts;
-        try
+        lock (this.imageLoadGate)
         {
             cts = this.imageLoadCts;
             this.imageLoadCts = null;
@@ -1720,43 +1735,36 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 this.imageLoadCtsCanceling = cts;
             }
         }
-        finally
-        {
-            this.imageLoadGate.Release();
-        }
 
         if (cts is null)
         {
             return;
         }
 
-        // Completion may run inline and take the gate. Dispose waits until Cancel returns.
+        // Completion may run inline and take the lock. Dispose waits until Cancel returns.
         try
         {
             cts.Cancel();
         }
         catch (ObjectDisposedException)
         {
-            // The load completion disposed the source after it won the gate.
+            // The load completion disposed the source after it won the lock.
         }
         finally
         {
-            this.imageLoadGate.Wait();
-            try
+            CancellationTokenSource? deferred;
+            lock (this.imageLoadGate)
             {
                 if (ReferenceEquals(this.imageLoadCtsCanceling, cts))
                 {
                     this.imageLoadCtsCanceling = null;
                 }
 
-                var deferred = this.imageLoadCtsDisposeAfterCancel;
+                deferred = this.imageLoadCtsDisposeAfterCancel;
                 this.imageLoadCtsDisposeAfterCancel = null;
-                deferred?.Dispose();
             }
-            finally
-            {
-                this.imageLoadGate.Release();
-            }
+
+            deferred?.Dispose();
         }
     }
 

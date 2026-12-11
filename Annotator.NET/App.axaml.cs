@@ -27,7 +27,20 @@ public partial class App : Application
             {
                 DataContext = vm,
             };
-            main.Closed += (_, _) => vm.Dispose();
+            EventHandler? onClosed = null;
+            EventHandler<ControlledApplicationLifetimeExitEventArgs>? onExit = null;
+            void DisposeViewModel()
+            {
+                main.Closed -= onClosed;
+                desktop.Exit -= onExit;
+                vm.Dispose();
+            }
+
+            onClosed = (_, _) => DisposeViewModel();
+            onExit = (_, _) => DisposeViewModel();
+
+            main.Closed += onClosed;
+            desktop.Exit += onExit;
             desktop.MainWindow = main;
         }
 
