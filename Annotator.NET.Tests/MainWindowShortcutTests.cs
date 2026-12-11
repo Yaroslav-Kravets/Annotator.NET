@@ -355,6 +355,97 @@ public class MainWindowShortcutTests
         window.Close();
     }
 
+    [AvaloniaFact]
+    public async Task Polygon_keys_work_when_focus_leaves_the_canvas()
+    {
+        using var scope = new TestFileSystemScope();
+        var img = WriteFakePng(scope.FileSystem);
+        using var vm = new MainViewModel(scope.FileSystem);
+        vm.AddImages([img]);
+        await vm.WaitForImageLoadAsync();
+        vm.AddClassCommand.Execute(null);
+        vm.CurrentTool = EditorTool.Polygon;
+
+        var window = new MainWindow { DataContext = vm };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+
+        var canvas = window.FindControl<AnnotationCanvas>("Canvas");
+        Assert.NotNull(canvas);
+        var classList = window.GetVisualDescendants().OfType<ListBox>()
+            .First(list => ReferenceEquals(list.ItemsSource, vm.Classes));
+        var slider = window.FindControl<Slider>("ZoomSlider");
+        Assert.NotNull(slider);
+
+        ClickNormalized(window, canvas!, 0.2, 0.25);
+        ClickNormalized(window, canvas, 0.75, 0.3);
+        Assert.True(canvas.HasOpenPolygon);
+
+        var classItem = classList.ContainerFromIndex(0) as Control;
+        Assert.NotNull(classItem);
+        classItem!.Focus();
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(classList.IsKeyboardFocusWithin);
+        Assert.False(canvas.IsKeyboardFocusWithin);
+
+        window.KeyPress(Key.Back, RawInputModifiers.None, PhysicalKey.Backspace, null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(canvas.HasOpenPolygon);
+
+        window.KeyPress(Key.Back, RawInputModifiers.None, PhysicalKey.Backspace, null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(canvas.HasOpenPolygon);
+        Assert.Empty(vm.CurrentAnnotations);
+
+        ClickNormalized(window, canvas, 0.2, 0.25);
+        ClickNormalized(window, canvas, 0.75, 0.3);
+        ClickNormalized(window, canvas, 0.45, 0.8);
+        Assert.True(canvas.HasOpenPolygon);
+
+        slider!.Focus();
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(slider.IsKeyboardFocusWithin);
+        Assert.False(canvas.IsKeyboardFocusWithin);
+
+        window.KeyPress(Key.Enter, RawInputModifiers.Control, PhysicalKey.Enter, null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(canvas.HasOpenPolygon);
+        Assert.Empty(vm.CurrentAnnotations);
+
+        window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(canvas.HasOpenPolygon);
+        Assert.Single(vm.CurrentAnnotations);
+
+        canvas.ActiveClassMenu?.Close();
+        Dispatcher.UIThread.RunJobs();
+
+        ClickNormalized(window, canvas, 0.25, 0.3);
+        ClickNormalized(window, canvas, 0.7, 0.35);
+        ClickNormalized(window, canvas, 0.4, 0.75);
+        Assert.True(canvas.HasOpenPolygon);
+
+        slider.Focus();
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(canvas.IsKeyboardFocusWithin);
+
+        window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(canvas.HasOpenPolygon);
+        Assert.Single(vm.CurrentAnnotations);
+
+        vm.MarkProjectClean();
+        window.Close();
+    }
+
+    private static void ClickNormalized(Window window, AnnotationCanvas canvas, double nx, double ny)
+    {
+        var pt = ToWindowPoint(canvas, window, nx, ny);
+        window.MouseDown(pt, MouseButton.Left);
+        window.MouseUp(pt, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+    }
+
     private static Point ToWindowPoint(AnnotationCanvas canvas, Window window, double nx, double ny)
     {
         var side = Math.Min(canvas.Bounds.Width, canvas.Bounds.Height);

@@ -338,10 +338,24 @@ public partial class MainWindow : Window
 
         if (this.TryHandleToolShortcut(vm, e)
             || this.TryHandleControlShortcut(vm, e)
-            || this.TryHandleNavigationShortcut(vm, e))
+            || this.TryHandleNavigationShortcut(vm, e)
+            || this.TryForwardCanvasEditorKey(e))
         {
             e.Handled = true;
         }
+    }
+
+    private bool TryForwardCanvasEditorKey(KeyEventArgs e)
+    {
+        if (e.KeyModifiers != KeyModifiers.None
+            || e.Source is TextBox
+            || this.Canvas.IsKeyboardFocusWithin
+            || e.Key is not (Key.Enter or Key.Back or Key.Escape))
+        {
+            return false;
+        }
+
+        return this.Canvas.TryHandleEditorKey(e);
     }
 
     private bool TryHandleToolShortcut(MainViewModel vm, KeyEventArgs e)

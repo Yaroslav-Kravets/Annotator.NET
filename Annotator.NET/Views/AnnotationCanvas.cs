@@ -609,9 +609,16 @@ public class AnnotationCanvas : Control
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
-        if (e.Key == Key.Enter && this.Tool == EditorTool.Polygon)
+        this.TryHandleEditorKey(e);
+    }
+
+    internal bool TryHandleEditorKey(KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && this.Tool == EditorTool.Polygon && this.polygonDraft.Count >= 3)
         {
             this.FinishPolygon();
+            e.Handled = true;
+            return true;
         }
 
         if (e.Key == Key.Back && this.Tool == EditorTool.Polygon && this.polygonDraft.Count > 0)
@@ -621,6 +628,7 @@ public class AnnotationCanvas : Control
             this.NotifyOpenPolygonChanged();
             this.InvalidateVisual();
             e.Handled = true;
+            return true;
         }
 
         if (e.Key == Key.Escape)
@@ -636,8 +644,11 @@ public class AnnotationCanvas : Control
             if (hadDraft || hadDrag)
             {
                 e.Handled = true;
+                return true;
             }
         }
+
+        return false;
     }
 
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
