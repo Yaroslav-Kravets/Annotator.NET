@@ -17,6 +17,8 @@ public class RecordingStorageProvider : DispatchProxy
 
     public IStorageFolder? SuggestedStartLocation { get; private set; }
 
+    public FilePickerOpenOptions? LastOpenOptions { get; private set; }
+
     public IStorageFolder? FolderFromPath { get; set; }
 
     public bool ThrowOnFolderLookup { get; set; }
@@ -54,6 +56,7 @@ public class RecordingStorageProvider : DispatchProxy
     private Task<IReadOnlyList<IStorageFile>> OpenFilePicker(object?[]? args)
     {
         this.PickerCalls++;
+        this.LastOpenOptions = args is { Length: > 0 } ? args[0] as FilePickerOpenOptions : null;
         this.RememberStart(args);
         if (this.PickerException is not null)
         {

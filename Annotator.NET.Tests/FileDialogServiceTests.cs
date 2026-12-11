@@ -219,4 +219,44 @@ public class FileDialogServiceTests
         Assert.True(RecordingStorageItem.IsDisposed(yaml));
         Assert.True(RecordingStorageItem.IsDisposed(otherYaml));
     }
+
+    [Fact]
+    public async Task PickImageFiles_configures_case_insensitive_patterns_and_mime_types()
+    {
+        var provider = RecordingStorageProvider.Create();
+        var dialogs = new FileDialogService(provider.Provider);
+
+        _ = await dialogs.PickImageFilesAsync();
+
+        var filter = Assert.Single(provider.LastOpenOptions?.FileTypeFilter ?? []);
+        Assert.Equal("Images", filter.Name);
+        Assert.NotNull(filter.Patterns);
+        Assert.Equal(
+            ["*.jpg", "*.jpeg", "*.png", "*.bmp", "*.JPG", "*.JPEG", "*.PNG", "*.BMP"],
+            filter.Patterns);
+        Assert.NotNull(filter.MimeTypes);
+        Assert.Equal(
+            ["image/jpeg", "image/png", "image/bmp"],
+            filter.MimeTypes);
+    }
+
+    [Fact]
+    public async Task PickDataYaml_configures_case_insensitive_patterns_and_mime_types()
+    {
+        var provider = RecordingStorageProvider.Create();
+        var dialogs = new FileDialogService(provider.Provider);
+
+        _ = await dialogs.PickDataYamlAsync();
+
+        var filter = Assert.Single(provider.LastOpenOptions?.FileTypeFilter ?? []);
+        Assert.Equal("YAML", filter.Name);
+        Assert.NotNull(filter.Patterns);
+        Assert.Equal(
+            ["*.yaml", "*.yml", "*.YAML", "*.YML"],
+            filter.Patterns);
+        Assert.NotNull(filter.MimeTypes);
+        Assert.Equal(
+            ["application/yaml", "application/x-yaml", "text/yaml", "text/x-yaml"],
+            filter.MimeTypes);
+    }
 }

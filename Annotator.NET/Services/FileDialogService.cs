@@ -11,6 +11,41 @@ using Avalonia.Platform.Storage;
 
 public sealed class FileDialogService : IFileDialogService
 {
+    private static readonly string[] ImagePatterns =
+    [
+        "*.jpg",
+        "*.jpeg",
+        "*.png",
+        "*.bmp",
+        "*.JPG",
+        "*.JPEG",
+        "*.PNG",
+        "*.BMP",
+    ];
+
+    private static readonly string[] ImageMimeTypes =
+    [
+        "image/jpeg",
+        "image/png",
+        "image/bmp",
+    ];
+
+    private static readonly string[] YamlPatterns =
+    [
+        "*.yaml",
+        "*.yml",
+        "*.YAML",
+        "*.YML",
+    ];
+
+    private static readonly string[] YamlMimeTypes =
+    [
+        "application/yaml",
+        "application/x-yaml",
+        "text/yaml",
+        "text/x-yaml",
+    ];
+
     private readonly IStorageProvider storage;
     private string? lastProjectFolder;
 
@@ -32,7 +67,14 @@ public sealed class FileDialogService : IFileDialogService
         {
             Title = "Open images",
             AllowMultiple = true,
-            FileTypeFilter = [new FilePickerFileType("Images") { Patterns = ["*.jpg", "*.jpeg", "*.png", "*.bmp"] }],
+            FileTypeFilter =
+            [
+                new FilePickerFileType("Images")
+                {
+                    Patterns = ImagePatterns,
+                    MimeTypes = ImageMimeTypes,
+                },
+            ],
         });
         try
         {
@@ -198,7 +240,14 @@ public sealed class FileDialogService : IFileDialogService
         {
             Title = "Import YOLO data.yaml",
             AllowMultiple = false,
-            FileTypeFilter = [new FilePickerFileType("YAML") { Patterns = ["*.yaml", "*.yml"] }],
+            FileTypeFilter =
+            [
+                new FilePickerFileType("YAML")
+                {
+                    Patterns = YamlPatterns,
+                    MimeTypes = YamlMimeTypes,
+                },
+            ],
         });
         try
         {
